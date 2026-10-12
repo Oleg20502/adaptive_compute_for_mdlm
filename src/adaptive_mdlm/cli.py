@@ -16,7 +16,8 @@ from .io import atomic_json, rng
 
 def run_all(cfg, output):
     validate_target(cfg, output)
-    train(cfg, output)
+    if not all(s.startswith("ideal_") for s in cfg["evaluation"]["samplers"]):
+        train(cfg, output)
     evaluate(cfg, output)
     allocate(cfg, output)
     report(cfg, output)
@@ -110,7 +111,7 @@ def summarize_suite(output, cfg, runs):
             ci = np.quantile(draws, [0.025, 0.975]).tolist()
             uncertainty = "training-seed bootstrap with one fixed permutation configuration"
         summaries[key] = {"mean_gap": float(np.mean([r["gap"] for r in rows])), "ci95": ci, "runs": rows,
-                          "uncertainty": uncertainty}
+                          "uncertainty": "permutation/sampling-run bootstrap; no trained model" if ":ideal_" in key else uncertainty}
     atomic_json(Path(output) / "suite_summary.json", summaries)
 
 
@@ -143,7 +144,9 @@ def report_suite(output, runs):
             # Show individual run curves, preserving seed variability.
             for row in scores:
                 ax.plot(budgets, row, alpha=0.12)
-        ax.set(title=f"{variant} / {sampler}", xlabel="Mean NFE", ylabel="Held-out expected conditional D")
+        ax.set(title=f"{variant} / {sampler}",
+               xlabel="Exact-conditioning rounds" if sampler.startswith("ideal_") else "Mean NFE",
+               ylabel="Held-out expected conditional D")
         ax.legend()
         fig.tight_layout()
         figure = f"{variant}_{sampler}.png"
@@ -155,15 +158,39 @@ def report_suite(output, runs):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["validate-target", "train", "evaluate", "allocate", "report", "run", "run-suite"])
+    parser.add_argument("command", choices=["validate-target", "train", "evaluate", "allocate", "report", "run", "run-suite",
+                                            "continue-training", "evaluate-checkpoint", "diagnose", "run-followups", "report-followups"])
     parser.add_argument("--config", default="configs/chain.yaml")
     parser.add_argument("--output", required=True)
     parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--suite", choices=["smoke", "main", "ablations"], default="main")
+    parser.add_argument("--source-run", help="Completed source run; read only")
+    parser.add_argument("--checkpoint", default="best.pt", help="Path within source run, e.g. last.pt or checkpoints/step_60000.pt")
+    parser.add_argument("--source-root", default="outputs/main", help="Original main suite root")
+    parser.add_argument("--stage", choices=["all", "convergence", "sampler", "ablations"], default="all")
     args = parser.parse_args(argv)
     os.environ.setdefault("MPLCONFIGDIR", str(Path(args.output).resolve() / ".matplotlib"))
     cfg = config.load(args.config, args.set)
-    if args.command == "run-suite":
+    if args.command == "run-followups":
+        from .followups import run_followups
+        run_followups(cfg, args.output, args.source_root, args.stage)
+    elif args.command == "report-followups":
+        from .followups import comparison_report
+        comparison_report(args.output)
+    elif args.command in {"continue-training", "evaluate-checkpoint"}:
+        if args.source_run is None:
+            parser.error("--source-run is required for this command")
+        from .checkpoints import initialize
+        initialize(cfg, args.output, args.source_run, args.checkpoint, continuation=args.command == "continue-training")
+        if args.command == "continue-training":
+            train(cfg, args.output)
+        else:
+            from .followups import finish
+            finish(cfg, args.output)
+    elif args.command == "diagnose":
+        from .diagnostics import diagnose
+        diagnose(cfg, args.output)
+    elif args.command == "run-suite":
         completed = []
         for name, run_cfg in suite_configs(cfg, args.suite):
             config.validate(run_cfg)

@@ -15,7 +15,12 @@ DEFAULTS = {
     "diffusion": {"noise_eps": 1e-3, "time_eps": 1e-5},
     "training": {"seed": 101, "x_distribution": "uniform", "updates": 30000, "batch_size": 256, "lr": 3e-4,
                  "weight_decay": 0.01, "warmup": 500, "clip": 1.0,
-                 "validate_every": 500, "validation_samples": 4096},
+                 "validate_every": 500, "validation_samples": 4096, "checkpoint_steps": []},
+    "diagnostics": {"seed": 7001, "samples": 4096, "replicates": 3,
+                    "batch_size": 256, "x_values": [0.0, 0.5, 1.0], "trajectory_samples": 512},
+    "followup": {"source_updates": 30000, "permutation_seeds": [11, 23, 37],
+                 "training_seeds": [101, 202], "milestones": [30000, 60000],
+                 "variants": ["capacity", "length_8", "length_32", "rho_0.5", "rho_0.99"]},
     "evaluation": {"seed": 1001, "x_grid": [round(i / 20, 3) for i in range(21)],
                    "x_weights": None, "fresh_x_count": 8, "budgets": [1, 2, 4, 8],
                    "samplers": ["standard", "controlled"], "samples": 20000,
@@ -65,6 +70,9 @@ def validate(cfg):
         raise ValueError("Invalid model dimensions")
     if tr["x_distribution"] != "uniform":
         raise ValueError("Only uniform training x is implemented; other p(x) are an explicit future ablation")
+    steps = tr["checkpoint_steps"]
+    if steps != sorted(set(steps)) or any(not isinstance(s, int) or not 1 <= s <= tr["updates"] for s in steps):
+        raise ValueError("checkpoint_steps must be sorted unique integer updates inside training range")
     if model["dropout"] != 0:
         raise ValueError("Phase-0 implementation uses dropout=0 for explicit RNG reproducibility")
     for key in ["updates", "batch_size", "validate_every", "validation_samples"]:
@@ -100,8 +108,24 @@ def validate(cfg):
             raise ValueError(f"evaluation.{key} must be positive")
     if ev["fresh_x_count"] < 0 or any(b < ks[0] or b > ks[-1] for b in ev["mean_budgets"]):
         raise ValueError("Invalid fresh x count or mean budgets")
-    if not ev["samplers"] or not set(ev["samplers"]) <= {"standard", "controlled"} or len(set(ev["samplers"])) != len(ev["samplers"]):
+    if not ev["samplers"] or not set(ev["samplers"]) <= {"standard", "controlled", "ideal_standard", "ideal_controlled"} or len(set(ev["samplers"])) != len(ev["samplers"]):
         raise ValueError("Unknown or repeated sampler")
+    dg = cfg["diagnostics"]
+    if any(dg[key] < 1 for key in ["samples", "replicates", "batch_size", "trajectory_samples"]):
+        raise ValueError("Diagnostic sample counts must be positive")
+    if not dg["x_values"] or any(not 0 <= x <= 1 for x in dg["x_values"]):
+        raise ValueError("Diagnostic x values must lie in [0,1]")
+    fu = cfg["followup"]
+    if any(not isinstance(seed, int) or seed < 0 for seed in fu["permutation_seeds"] + fu["training_seeds"]):
+        raise ValueError("Follow-up seeds must be nonnegative integers")
+    for key in ["permutation_seeds", "training_seeds"]:
+        if not fu[key] or len(set(fu[key])) != len(fu[key]):
+            raise ValueError(f"Follow-up {key} must be nonempty and unique")
+    if (not fu["milestones"] or fu["milestones"] != sorted(set(fu["milestones"]))
+            or any(not isinstance(s, int) or s < 1 for s in fu["milestones"])):
+        raise ValueError("Follow-up milestones must be positive sorted integer steps")
+    if not set(fu["variants"]) <= {"capacity", "length_8", "length_32", "rho_0.5", "rho_0.99"}:
+        raise ValueError("Unknown follow-up variant")
     if not ev["lambda_values"] or any(lam < 0 for lam in ev["lambda_values"]):
         raise ValueError("Nonnegative lambda values required")
     if cfg["device"] not in {"cpu", "cuda"} or cfg["threads"] < 1:

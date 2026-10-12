@@ -87,3 +87,21 @@ maximum-budget model, target sampling floors, validation loss, marginals, per-la
 pair-TV and higher-order diagnostics before drawing conclusions about headroom.
 The tiny CPU smoke configs verify software only. Positive or negative Phase-0
 conclusions require the server series and seed/capacity/schedule ablations.
+
+## Second-stage follow-ups
+
+See followup_experiments.md for the proposed follow-up protocol. New `checkpoint_steps`
+archives fixed training-age models. Explicit initialization creates new continuation
+runs from completed source last.pt with optimizer state; immutable source configs
+are never edited. Frozen checkpoint views record source hashes and cannot be trained.
+The inherited validation best is retained, so best_final is chosen over the full
+training history rather than just the continuation interval.
+
+Exact arbitrary-mask conditionals use normalized forward-backward messages with
+uniform-plus-permutation transitions in O(batch*L*n), in float64. `ideal_standard`
+and `ideal_controlled` are diagnostic reference backends; their call counts are
+not neural NFE or matched FLOPs. Every raw cell records cost_unit, neural_nfe and
+exact_conditioning_calls. Fully visible impossible board states are carried through
+without invoking undefined target conditionals; genuine masked states with zero
+target probability fail explicitly. Higher-order and primary metric definitions
+are unchanged.

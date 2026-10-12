@@ -76,3 +76,19 @@ endpoint adaptation, default metric choices and uncertainty limitations. All
 numerical defaults for Open protocol items remain configuration choices. Large
 output artifacts are ignored by git; archive the complete run directories for
 reproducibility.
+
+## Follow-up series (30k to 60k, K=5, exact conditionals, capacity/L/rho)
+
+The focused second stage reuses original chain `last.pt` checkpoints in new
+directories, preserves AdamW state, and leaves `outputs/main` intact:
+
+```sh
+python -m adaptive_mdlm run-followups --config configs/followup.yaml --source-root outputs/main --output outputs/followup --stage convergence
+python -m adaptive_mdlm run-followups --config configs/followup.yaml --source-root outputs/main --output outputs/followup --stage sampler
+python -m adaptive_mdlm run-followups --config configs/followup.yaml --source-root outputs/main --output outputs/followup --stage ablations
+```
+
+Use `--stage all` to run the stages sequentially. Start with convergence and
+sampler; ablations train 30 additional models. Exact-target references count
+conditioning rounds, not matched neural compute. See [follow-up instructions](docs/followup_experiments.md)
+for checkpoint selection, fresh evaluation streams, diagnostics, outputs and controls.

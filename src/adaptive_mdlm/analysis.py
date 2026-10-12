@@ -7,7 +7,7 @@ import os
 import numpy as np
 
 from .allocation import expected, lagrangian, optimize
-from .experiment import cell_path, prepare
+from .experiment import cell_path, prepare, evaluation_identity
 from .io import atomic_json, digest, rng
 from .metrics import mixture_score
 
@@ -32,12 +32,15 @@ def allocate(cfg, run):
     run, target = prepare(cfg, run)
     ev, weights = cfg["evaluation"], np.array(cfg["evaluation"]["x_weights"])
     manifest = json.loads((run / "evaluation" / "complete.json").read_text())
-    if manifest["checkpoint_sha256"] != digest(run / "best.pt"):
+    if manifest["checkpoint_sha256"] != evaluation_identity(cfg, run):
         raise ValueError("Evaluation does not match current checkpoint")
     ks, xs = ev["budgets"], ev["x_grid"]
     mean_budgets = sorted(set(np.linspace(ks[0], ks[-1], ev["frontier_points"]).tolist() + ev["mean_budgets"]))
     result = {"objective": "expected conditional D (not D of mixture)",
-              "budget_convention": "exact expected NFE for matched-cost frontiers; cap frontier also reported",
+              "exact_reference": manifest["checkpoint_sha256"].startswith("exact-target:"),
+              "budget_convention": ("exact expected conditioning rounds; not matched neural compute"
+                                    if manifest["checkpoint_sha256"].startswith("exact-target:") else
+                                    "exact expected NFE for matched-cost frontiers; cap frontier also reported"),
               "uncertainty": "bootstrap of independent final sampling replicates, conditional on fixed selected policies; x grid is fixed",
               "samplers": {}}
     for sampler in ev["samplers"]:
@@ -123,22 +126,27 @@ def report(cfg, run):
         fig.savefig(output / f"{name}.png", dpi=150)
         plt.close(fig)
 
-    history = json.loads((run / "training.json").read_text())
-    fig, ax = plt.subplots()
-    ax.plot([h["step"] for h in history], [h["train_loss"] for h in history], alpha=0.5, label="train")
-    valid = [h for h in history if "validation_loss" in h]
-    ax.plot([h["step"] for h in valid], [h["validation_loss"] for h in valid], label="validation")
-    ax.set(xlabel="Updates", ylabel="Denoising loss")
-    ax.legend()
-    finish(fig, "training")
+    if (run / "training.json").exists():
+        history = json.loads((run / "training.json").read_text())
+        fig, ax = plt.subplots()
+        ax.plot([h["step"] for h in history], [h["train_loss"] for h in history], alpha=0.5, label="train")
+        valid = [h for h in history if "validation_loss" in h]
+        ax.plot([h["step"] for h in valid], [h["validation_loss"] for h in valid], label="validation")
+        ax.set(xlabel="Updates", ylabel="Denoising loss")
+        ax.legend()
+        finish(fig, "training")
     lines = [f"# Phase-0 report: {target.mode}", "",
              "D is full-grid TV for board and a pair-TV proxy for chain. Lower is better.",
              "Policies were selected on independent selection samples and frozen for final evaluation.",
              "Sampling intervals condition on the selected policy; they do not include retraining/permutation uncertainty.",
              "Smoke/pilot runs verify software and do not establish a scientific result. With one replicate, sampling intervals are unavailable.", "",
              "Exact-cost frontiers and <= budget-cap oracle are recorded separately in allocation.json.", "",
+             "| Sampler | Mean rounds | Oracle D | Independent D | Gap | Gap 95% sampling interval |"
+             if result.get("exact_reference") else
              "| Sampler | Mean NFE | Oracle D | Independent D | Gap | Gap 95% sampling interval |",
              "|---|---:|---:|---:|---:|---|"]
+    if result.get("exact_reference"):
+        lines[0:0] = ["**Exact-target reference: budgets count conditional reveal rounds, not neural NFE or matched FLOPs.**", ""]
     for sampler, data in result["samplers"].items():
         final = np.array(data["final_D_per_replicate"])
         mean = final.mean(axis=0)
@@ -182,7 +190,8 @@ def report(cfg, run):
                 ax.fill_between([e["actual_nfe"] for e in entries], [e["ci95"][0] for e in entries],
                                 [e["ci95"][1] for e in entries], alpha=0.12)
         ax.scatter(ks, [f["final_D"] for f in data["fixed"]], color="black", label="fixed K")
-        ax.set(xlabel="Expected NFE", ylabel="Held-out expected conditional D")
+        ax.set(xlabel="Exact-conditioning rounds" if sampler.startswith("ideal_") else "Expected NFE",
+               ylabel="Held-out expected conditional D")
         ax.legend()
         finish(fig, f"{sampler}_frontier")
         oracle = data["frontiers"]["oracle"]

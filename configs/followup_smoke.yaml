@@ -1,0 +1,39 @@
+# CPU software check for the new lifecycle, not a research experiment.
+device: cpu
+target:
+  n: 3
+  length: 5
+model:
+  width: 16
+  depth: 1
+  heads: 2
+training:
+  updates: 12
+  checkpoint_steps: [6, 9, 12]
+  batch_size: 16
+  warmup: 2
+  validate_every: 3
+  validation_samples: 32
+evaluation:
+  seed: 5001
+  x_grid: [0.0, 0.5, 1.0]
+  budgets: [1, 2, 4, 5, 8]
+  samples: 64
+  replicates: 2
+  batch_size: 32
+  fresh_x_count: 1
+  mean_budgets: [2, 3, 4, 5, 6]
+  frontier_points: 3
+  bootstrap_samples: 100
+  lambda_values: [0.0, 0.01, 0.1, 1.0]
+diagnostics:
+  samples: 32
+  replicates: 2
+  batch_size: 16
+  trajectory_samples: 16
+followup:
+  source_updates: 6
+  permutation_seeds: [11]
+  training_seeds: [101]
+  milestones: [6, 12]
+  variants: [rho_0.5]

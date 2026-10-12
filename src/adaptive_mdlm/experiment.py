@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import json
+import hashlib
 
 import numpy as np
 import torch
@@ -13,6 +14,14 @@ from .metrics import measure, tv
 from .model import Denoiser, denoising_loss
 from .sampling import sample
 from .targets import Target
+from .exact import ExactDenoiser
+
+
+def evaluation_identity(cfg, run):
+    if all(s.startswith("ideal_") for s in cfg["evaluation"]["samplers"]):
+        key = json.dumps(cfg["target"], sort_keys=True).encode()
+        return "exact-target:" + hashlib.sha256(key).hexdigest()
+    return digest(Path(run) / "best.pt")
 
 
 def prepare(cfg, run):
@@ -100,6 +109,9 @@ def validation_loss(model, target, cfg):
 def train(cfg, run):
     configure_runtime(cfg)
     run, target = prepare(cfg, run)
+    provenance = run / "provenance.json"
+    if provenance.exists() and json.loads(provenance.read_text())["kind"] == "frozen-view":
+        raise ValueError("Frozen evaluation views cannot be trained; continue the parent training run")
     tr = cfg["training"]
     model = make_model(cfg)
     optimizer = torch.optim.AdamW(model.parameters(), lr=tr["lr"], weight_decay=tr["weight_decay"])
@@ -140,7 +152,7 @@ def train(cfg, run):
             group["lr"] = lr
         optimizer.step()
         history.append({"step": step, "train_loss": loss.item(), "lr": lr})
-        if step % tr["validate_every"] == 0 or step == tr["updates"]:
+        if step % tr["validate_every"] == 0 or step == tr["updates"] or step in tr["checkpoint_steps"]:
             val = validation_loss(model, target, cfg)
             if not np.isfinite(val):
                 raise FloatingPointError("Nonfinite validation loss")
@@ -151,6 +163,11 @@ def train(cfg, run):
                                                "validation_loss": val, "config": cfg})
             atomic_torch(last_path, {"model": model.state_dict(), "optimizer": optimizer.state_dict(),
                                     "step": step, "best_loss": best, "history": history})
+            if step in tr["checkpoint_steps"]:
+                snapshots = run / "checkpoints"
+                snapshots.mkdir(exist_ok=True)
+                atomic_torch(snapshots / f"step_{step}.pt", {"model": model.state_dict(), "step": step,
+                                                          "validation_loss": val, "config": cfg})
             atomic_json(run / "training.json", history)
             print(f"{run.name}: step={step} train={loss.item():.4f} val={val:.4f} best={best:.4f}", flush=True)
     atomic_json(run / "training_complete.json", {"updates": tr["updates"], "best_sha256": digest(run / "best.pt")})
@@ -165,14 +182,17 @@ def evaluate(cfg, run):
     run, target = prepare(cfg, run)
     ev = cfg["evaluation"]
     checkpoint_path = run / "best.pt"
-    completed = json.loads((run / "training_complete.json").read_text())
-    checkpoint_hash = digest(checkpoint_path)
-    if completed["best_sha256"] != checkpoint_hash:
-        raise ValueError("Best checkpoint changed after training completed")
-    model = make_model(cfg)
-    checkpoint = torch.load(checkpoint_path, map_location=cfg["device"], weights_only=False)
-    model.load_state_dict(checkpoint["model"])
-    model.eval().requires_grad_(False)
+    checkpoint_hash = evaluation_identity(cfg, run)
+    model = None
+    if not checkpoint_hash.startswith("exact-target:"):
+        completed = json.loads((run / "training_complete.json").read_text())
+        if completed["best_sha256"] != checkpoint_hash:
+            raise ValueError("Best checkpoint changed after training completed")
+        model = make_model(cfg)
+        checkpoint = torch.load(checkpoint_path, map_location=cfg["device"], weights_only=False)
+        model.load_state_dict(checkpoint["model"])
+        model.eval().requires_grad_(False)
+    exact = ExactDenoiser(target)
     root = run / "evaluation"
     root.mkdir(exist_ok=True)
     manifest_path = root / "manifest.json"
@@ -180,6 +200,7 @@ def evaluate(cfg, run):
     manifest = {"checkpoint_sha256": checkpoint_hash, "x_grid": ev["x_grid"], "fresh_x": fresh,
                 "samples": ev["samples"], "replicates": ev["replicates"],
                 "batch_size": ev["batch_size"], "seed": ev["seed"]}
+    # Existing manifests remain compatible; units are recorded in each cell.
     if manifest_path.exists() and json.loads(manifest_path.read_text()) != manifest:
         raise ValueError("Evaluation manifest changed")
     atomic_json(manifest_path, manifest)
@@ -216,7 +237,9 @@ def evaluate(cfg, run):
                         for lo in range(0, ev["samples"], ev["batch_size"]):
                             count = min(ev["batch_size"], ev["samples"] - lo)
                             xx = torch.full((count,), x, dtype=torch.float32, device=cfg["device"])
-                            result = sample(model, xx, k, sampler, generator, cfg["diffusion"]["noise_eps"])
+                            ideal = sampler.startswith("ideal_")
+                            result = sample(exact if ideal else model, xx, k, sampler.removeprefix("ideal_"),
+                                            generator, cfg["diffusion"]["noise_eps"])
                             if result.nfe != k:
                                 raise AssertionError("Actual NFE differs from requested budget")
                             batches.append(result.samples.cpu().numpy())
@@ -228,8 +251,12 @@ def evaluate(cfg, run):
                                    scores_json=json.dumps(scores), x=x, nfe=k,
                                    latency_seconds=latency, batch_size=ev["batch_size"],
                                    sampling_seed=seed_for(ev["seed"], phase, sampler, replicate, ix, k),
+                                   neural_nfe=0 if ideal else k, exact_conditioning_calls=k if ideal else 0,
+                                   cost_unit="exact_conditioning_rounds" if ideal else "neural_nfe",
                                    device=cfg["device"], checkpoint_sha256=checkpoint_hash, **counts)
+                        # nfe is the interface call count; exact-target calls are
+                        # conditioning rounds, not neural NFE or matched FLOPs.
             print(f"Evaluation {phase} replicate {replicate + 1}/{ev['replicates']} complete", flush=True)
-    if digest(checkpoint_path) != checkpoint_hash:
+    if evaluation_identity(cfg, run) != checkpoint_hash:
         raise RuntimeError("Frozen checkpoint changed during evaluation")
     atomic_json(root / "complete.json", manifest)

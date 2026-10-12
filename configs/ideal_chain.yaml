@@ -1,0 +1,12 @@
+# Exact-target diagnostic. No neural model is trained; K is conditional-call rounds.
+device: cuda
+target:
+  mode: chain
+  n: 8
+  length: 16
+  rho_max: 0.9
+evaluation:
+  seed: 5001
+  budgets: [1, 2, 4, 5, 8]
+  samplers: [ideal_standard, ideal_controlled]
+  mean_budgets: [2, 3, 4, 5, 6]
