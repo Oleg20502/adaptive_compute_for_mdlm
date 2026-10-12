@@ -1,0 +1,42 @@
+# Proposed defaults for Open choices; freeze before inspecting allocation results.
+device: cuda
+target:
+  mode: chain
+  n: 8
+  length: 16
+  rho_max: 0.9
+  permutation_kind: random
+  permutation_seed: 11
+model:
+  width: 128
+  depth: 4
+  heads: 4
+  ff_multiplier: 4
+  dropout: 0.0
+diffusion:
+  noise_eps: 0.001
+  time_eps: 0.00001
+training:
+  seed: 101
+  x_distribution: uniform
+  updates: 30000
+  batch_size: 256
+  lr: 0.0003
+  weight_decay: 0.01
+  warmup: 500
+  clip: 1.0
+  validate_every: 500
+  validation_samples: 4096
+evaluation:
+  seed: 1001
+  budgets: [1, 2, 4, 8]
+  samplers: [standard, controlled]
+  samples: 20000
+  replicates: 5
+  batch_size: 512
+  fresh_x_count: 8
+  lags: [1, 2, 4]
+  lag_weights: [0.3333333333333333, 0.3333333333333333, 0.3333333333333333]
+  window_size: 3
+  mean_budgets: [2, 3, 4, 6]
+  frontier_points: 29

@@ -1,0 +1,9 @@
+# Full-size target/model, inexpensive pipeline pilot. Not a scientific result.
+device: cuda
+training:
+  updates: 2000
+  validate_every: 250
+evaluation:
+  samples: 2000
+  replicates: 2
+  fresh_x_count: 3

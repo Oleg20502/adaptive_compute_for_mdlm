@@ -1,0 +1,25 @@
+# CPU end-to-end fixture; run-suite --suite smoke builds both modes from this.
+device: cpu
+target:
+  n: 3
+  length: 5
+model:
+  width: 16
+  depth: 1
+  heads: 2
+training:
+  updates: 6
+  batch_size: 16
+  warmup: 2
+  validate_every: 3
+  validation_samples: 32
+evaluation:
+  x_grid: [0.0, 0.5, 1.0]
+  samples: 128
+  replicates: 2
+  batch_size: 64
+  fresh_x_count: 2
+  mean_budgets: [2, 3, 4, 6]
+  frontier_points: 5
+  bootstrap_samples: 100
+  lambda_values: [0.0, 0.01, 0.1, 1.0]

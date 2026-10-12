@@ -1,0 +1,78 @@
+# Adaptive compute for toy MDLMs
+
+Phase 0 implements both permutation-board and stochastic permutation-chain
+experiments from [the protocol](docs/toy_experiment.md). Train once per target/run,
+freeze the checkpoint, and compare oracle allocation with matched-average-NFE
+baselines. No learned router is trained.
+
+## Local CPU checks (existing conda environment `llm`)
+
+```sh
+conda run -n llm env PYTHONPATH=src MPLCONFIGDIR=.cache/matplotlib python -m pytest -q
+conda run -n llm env PYTHONPATH=src MPLCONFIGDIR=.cache/matplotlib python -m adaptive_mdlm run-suite --config configs/smoke.yaml --suite smoke --output outputs/smoke
+```
+
+The smoke suite trains tiny models and exercises both complete pipelines. Its
+scores are not research evidence. The existing environment needs no installation
+for these commands. For installed CLI usage: `python -m pip install -e '.[test]'`.
+
+## One-GPU server
+
+Create an environment from `environment.yml`, install a CUDA-enabled PyTorch build
+appropriate for the server, then install the package. Start with the pilot:
+
+```sh
+python -m adaptive_mdlm run --config configs/pilot_chain.yaml --output outputs/pilot_chain
+python -m adaptive_mdlm run --config configs/board.yaml --output outputs/board
+python -m adaptive_mdlm run --config configs/chain.yaml --output outputs/chain
+```
+
+Main series (board and chain, 3 permutation seeds × 2 training seeds each):
+
+```sh
+python -m adaptive_mdlm run-suite --config configs/chain.yaml --suite main --output outputs/main
+```
+
+Full series including alphabet, length, dependence, identity and capacity ablations
+(70 runs, sequential on one GPU; main variants included):
+
+```sh
+python -m adaptive_mdlm run-suite --config configs/chain.yaml --suite ablations --output outputs/ablations
+```
+
+Run a command again to resume. Training resumes from the last validation checkpoint;
+evaluation skips completed `(phase,sampler,replicate,x,K)` cells. Changing scientific
+parameters requires a new output directory. CPU/GPU runtime placement can change,
+but cross-device results need not be bit-identical.
+
+Individual commands are `validate-target`, `train`, `evaluate`, `allocate`, `report`.
+Use `--set key=value` for explicit overrides, for example:
+
+```sh
+python -m adaptive_mdlm run --config configs/pilot_chain.yaml --output outputs/cpu_pilot --set device=cpu --set training.updates=20 --set evaluation.samples=256
+python -m adaptive_mdlm report --config configs/chain.yaml --output outputs/chain
+```
+
+`allocate` and `report` do not call the denoiser or require a GPU. They must use the
+same scientific config as the completed run; `--config outputs/chain/config.yaml`
+is the safest way to reconstruct reports with overrides.
+
+## Artifacts and safeguards
+
+Each run includes resolved config, actual permutations, environment versions,
+best/last checkpoints, training history, independent selection/final samples and
+fresh-x diagnostics, histogram counts, NFE/latency/reveal trajectories, selected
+policy probabilities and report figures. `allocation.json` stores held-out scores,
+sampling intervals, fixed-K points, independent mixtures, monotone policies,
+lambda policies, mixture-distribution diagnostics and the separate <= budget-cap
+oracle. Suite summaries add permutation/training-seed uncertainty.
+`suite_report/README.md` compares variants with seed-averaged frontiers and
+individual run curves; `suite_summary.json` retains their numerical gaps.
+Identity variants use one permutation configuration × two training seeds, since
+different mapping seeds would reproduce identical data and models.
+
+See [implementation decisions](docs/implementation.md) for MDLM provenance,
+endpoint adaptation, default metric choices and uncertainty limitations. All
+numerical defaults for Open protocol items remain configuration choices. Large
+output artifacts are ignored by git; archive the complete run directories for
+reproducibility.

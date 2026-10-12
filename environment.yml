@@ -1,0 +1,13 @@
+name: adaptive-mdlm
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - numpy
+  - scipy
+  - matplotlib
+  - pyyaml
+  - pytest
+# Install the CUDA-enabled PyTorch wheel appropriate for the server separately,
+# then `python -m pip install -e '.[test]'`.

@@ -1,0 +1,15 @@
+# Board has its own dependence parameter x, including deterministic x=1.
+device: cuda
+target:
+  mode: board
+  n: 8
+  length: 2
+  permutation_seed: 11
+training:
+  updates: 10000
+evaluation:
+  budgets: [1, 2]
+  lags: [1]
+  lag_weights: [1.0]
+  mean_budgets: [1.25, 1.5, 1.75]
+  frontier_points: 21
