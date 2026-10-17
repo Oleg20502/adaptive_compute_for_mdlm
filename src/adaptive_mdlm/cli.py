@@ -159,21 +159,29 @@ def report_suite(output, runs):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["validate-target", "train", "evaluate", "allocate", "report", "run", "run-suite",
-                                            "continue-training", "evaluate-checkpoint", "diagnose", "run-followups", "report-followups"])
+                                            "continue-training", "evaluate-checkpoint", "diagnose", "run-followups", "report-followups",
+                                            "run-budget-study", "report-budget-study"])
     parser.add_argument("--config", default="configs/chain.yaml")
     parser.add_argument("--output", required=True)
     parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--suite", choices=["smoke", "main", "ablations"], default="main")
     parser.add_argument("--source-run", help="Completed source run; read only")
     parser.add_argument("--checkpoint", default="best.pt", help="Path within source run, e.g. last.pt or checkpoints/step_60000.pt")
-    parser.add_argument("--source-root", default="outputs/main", help="Original main suite root")
+    parser.add_argument("--source-root", help="Source suite root: outputs/main for follow-ups, outputs/followup for budget study")
+    parser.add_argument("--backend", choices=["all", "learned", "exact"], default="all", help="Budget-study backend")
     parser.add_argument("--stage", choices=["all", "convergence", "sampler", "ablations"], default="all")
     args = parser.parse_args(argv)
     os.environ.setdefault("MPLCONFIGDIR", str(Path(args.output).resolve() / ".matplotlib"))
     cfg = config.load(args.config, args.set)
-    if args.command == "run-followups":
+    if args.command == "run-budget-study":
+        from .budget_study import run_study
+        run_study(cfg, args.output, args.source_root or "outputs/followup", args.backend)
+    elif args.command == "report-budget-study":
+        from .budget_study import report_study
+        report_study(args.output)
+    elif args.command == "run-followups":
         from .followups import run_followups
-        run_followups(cfg, args.output, args.source_root, args.stage)
+        run_followups(cfg, args.output, args.source_root or "outputs/main", args.stage)
     elif args.command == "report-followups":
         from .followups import comparison_report
         comparison_report(args.output)

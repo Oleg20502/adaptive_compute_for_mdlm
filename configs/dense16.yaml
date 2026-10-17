@@ -1,0 +1,27 @@
+# One evaluation table; all nested-grid policies are selected from its subcolumns.
+# No training. Sources are six validation-selected 60k-horizon frozen views.
+device: cuda
+evaluation:
+  seed: 9001
+  budgets: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+  samplers: [standard]
+  samples: 20000
+  replicates: 5
+  batch_size: 512
+  fresh_x_count: 0
+  mean_budgets: [2, 3, 4, 5, 6, 8, 10, 12, 14, 16]
+  frontier_points: 31
+budget_study:
+  source_variant: convergence/best_final
+  permutation_seeds: [11, 23, 37]
+  training_seeds: [101, 202]
+  backends: [learned, exact]
+  grids:
+    - name: sparse8
+      budgets: [1, 2, 4, 5, 8]
+    - name: sparse16
+      budgets: [1, 2, 4, 5, 8, 16]
+    - name: dense8_plus16
+      budgets: [1, 2, 3, 4, 5, 6, 7, 8, 16]
+    - name: dense16
+      budgets: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]

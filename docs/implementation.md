@@ -105,3 +105,17 @@ exact_conditioning_calls. Fully visible impossible board states are carried thro
 without invoking undefined target conditionals; genuine masked states with zero
 target probability fail explicitly. Higher-order and primary metric definitions
 are unchanged.
+
+## Dense-grid study
+
+`budget_study.py` reuses one evaluation table across ordered nested K grids, with
+fresh seed 9001 and frozen source checkpoints. The ordinary training/sampling
+code is unchanged. Active study validation is separate from general config
+validation so older board/chain configs remain valid. Source architecture and
+training metadata are inherited rather than silently applying template weights.
+Each grid refits oracle, independent and monotone allocation on selection errors;
+final errors never affect policies. Comparisons use exact matched B on the common
+feasible domain and separately save <=B oracle diagnostics. Histograms provide
+vectorized mixture-distribution D as a separate diagnostic. JSON reports retain
+target sampling floors, auxiliary window/marginal/hit metrics and paired changes
+in both oracle and baseline errors, not only changes in relative gain.

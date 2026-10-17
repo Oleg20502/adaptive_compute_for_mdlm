@@ -21,6 +21,16 @@ DEFAULTS = {
     "followup": {"source_updates": 30000, "permutation_seeds": [11, 23, 37],
                  "training_seeds": [101, 202], "milestones": [30000, 60000],
                  "variants": ["capacity", "length_8", "length_32", "rho_0.5", "rho_0.99"]},
+    "budget_study": {
+        "source_variant": "convergence/best_final", "permutation_seeds": [11, 23, 37],
+        "training_seeds": [101, 202], "backends": ["learned", "exact"],
+        "grids": [
+            {"name": "sparse8", "budgets": [1, 2, 4, 5, 8]},
+            {"name": "sparse16", "budgets": [1, 2, 4, 5, 8, 16]},
+            {"name": "dense8_plus16", "budgets": list(range(1, 9)) + [16]},
+            {"name": "dense16", "budgets": list(range(1, 17))},
+        ],
+    },
     "evaluation": {"seed": 1001, "x_grid": [round(i / 20, 3) for i in range(21)],
                    "x_weights": None, "fresh_x_count": 8, "budgets": [1, 2, 4, 8],
                    "samplers": ["standard", "controlled"], "samples": 20000,

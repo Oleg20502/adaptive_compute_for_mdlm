@@ -1,0 +1,24 @@
+# Software check only. Source fixture uses the followup_smoke model/target.
+device: cpu
+target:
+  n: 3
+  length: 5
+model:
+  width: 16
+  depth: 1
+  heads: 2
+evaluation:
+  seed: 9001
+  budgets: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+  samplers: [standard]
+  x_grid: [0.0, 0.5, 1.0]
+  fresh_x_count: 0
+  samples: 32
+  replicates: 2
+  batch_size: 32
+  mean_budgets: [2, 3, 4, 6, 8, 12, 16]
+  frontier_points: 6
+  bootstrap_samples: 50
+budget_study:
+  permutation_seeds: [11]
+  training_seeds: [101]

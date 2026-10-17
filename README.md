@@ -92,3 +92,15 @@ Use `--stage all` to run the stages sequentially. Start with convergence and
 sampler; ablations train 30 additional models. Exact-target references count
 conditioning rounds, not matched neural compute. See [follow-up instructions](docs/followup_experiments.md)
 for checkpoint selection, fresh evaluation streams, diagnostics, outputs and controls.
+
+## Dense K up to 16 (frozen standard sampler)
+
+```sh
+python -m adaptive_mdlm run-budget-study --config configs/dense16.yaml --source-root outputs/followup --output outputs/dense16
+```
+
+Evaluates K=1,...,16 once, then compares sparse/dense nested grids with reoptimized
+oracle, independent and monotone policies on independent selection/final samples.
+Uses six selected 60k checkpoints plus three `ideal_standard` references, without
+training. See [dense-budget protocol](docs/dense_budget_experiment.md) for costs,
+relative gain definitions, resume and report commands.
