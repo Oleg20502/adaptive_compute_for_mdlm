@@ -31,6 +31,13 @@ DEFAULTS = {
             {"name": "dense16", "budgets": list(range(1, 17))},
         ],
     },
+    "router": {
+        "seeds": [301, 302, 303], "hidden": [32, 32], "steps": 3000,
+        "validate_every": 100, "patience": 10, "lr": 0.003, "weight_decay": 0.0001,
+        "loss": "curve", "train_replicates": [0, 1, 2], "validation_replicates": [3, 4],
+        "train_x_count": None, "validation_budgets": [2, 3, 4, 5, 6, 8],
+        "test_midpoints": True, "device": "cpu",
+    },
     "evaluation": {"seed": 1001, "x_grid": [round(i / 20, 3) for i in range(21)],
                    "x_weights": None, "fresh_x_count": 8, "budgets": [1, 2, 4, 8],
                    "samplers": ["standard", "controlled"], "samples": 20000,

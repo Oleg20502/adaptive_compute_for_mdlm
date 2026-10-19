@@ -3,7 +3,7 @@
 The research definitions in research.md and toy_experiment.md are authoritative.
 All numerical configuration defaults here are proposed implementation choices for
 the documents' **Open** items, not new agreed scientific decisions. No router is
-trained. Both board and chain are supported from the first implementation.
+trained by Phase-0 commands. Both board and chain are supported from the first implementation.
 
 ## MDLM provenance and adaptations
 
@@ -119,3 +119,17 @@ feasible domain and separately save <=B oracle diagnostics. Histograms provide
 vectorized mixture-distribution D as a separate diagnostic. JSON reports retain
 target sampling floors, auxiliary window/marginal/hit metrics and paired changes
 in both oracle and baseline errors, not only changes in relative gain.
+
+## Subsequent learned-router stage
+
+`router.py` provides a small curve predictor, deployable dual-price policies and
+ex-ante routed sampling. `router_study.py` fits predictors using only disjoint
+source selection train/validation replicates and evaluates on fresh frozen-model
+tables. Original/midpoint x populations are calibrated separately using no quality
+labels. A shared price-tie randomization attains exact expected cost; arbitrary
+deployment distributions are not promised the same mean budget. Oracle and
+independent references use new construction samples, never final samples.
+Architecture/loss choices, data splits, early stopping, sample-N constraints,
+baseline definitions, uncertainty and CLI are documented in
+[router_experiments.md](router_experiments.md). This stage changes neither the
+Phase-0 mathematical targets nor the base MDLM weights/sampling algorithms.

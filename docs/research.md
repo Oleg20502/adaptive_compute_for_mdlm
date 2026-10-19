@@ -496,6 +496,13 @@ A synthetic conditional distribution can demonstrate the allocation phenomenon w
 
 ## 9. Current project decisions
 
+Implementation note after the Phase-0 dense-budget study: the next authorized
+toy stage is specified in [router_experiments.md](router_experiments.md).
+It fits a small x-to-D(K) predictor on frozen-model selection data, compares it
+with interpolation/oracle/independent on fresh final samples, and includes a
+marginal-gain-loss ablation. These are configurable experimental choices, not
+claims that a particular architecture/objective is scientifically preferable.
+
 ### Agreed
 
 1. The core object is **instance-adaptive diffusion-step allocation under an average compute budget**.

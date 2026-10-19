@@ -3,7 +3,9 @@
 Phase 0 implements both permutation-board and stochastic permutation-chain
 experiments from [the protocol](docs/toy_experiment.md). Train once per target/run,
 freeze the checkpoint, and compare oracle allocation with matched-average-NFE
-baselines. No learned router is trained.
+baselines. The Phase-0 commands do not train a router. The subsequent
+[learned-router study](docs/router_experiments.md) trains a small predictor on
+frozen-model selection scores and evaluates it against oracle and independent.
 
 ## Local CPU checks (existing conda environment `llm`)
 
@@ -104,3 +106,21 @@ oracle, independent and monotone policies on independent selection/final samples
 Uses six selected 60k checkpoints plus three `ideal_standard` references, without
 training. See [dense-budget protocol](docs/dense_budget_experiment.md) for costs,
 relative gain definitions, resume and report commands.
+
+## Learned router on frozen toy models
+
+```sh
+python -m adaptive_mdlm run-router-study --config configs/router_pilot.yaml --source-root outputs/dense16 --output outputs/router_pilot
+python -m adaptive_mdlm run-router-study --config configs/router.yaml --source-root outputs/dense16 --output outputs/router
+```
+
+Trains small x-to-D(K) predictors on disjoint source selection splits, then
+compares them with interpolation, oracle, monotone and independent using fresh
+construction/final samples and exactly matched mean budgets. The main run also
+tests unseen midpoint x values. One trained predictor serves all four K grids.
+See [router instructions](docs/router_experiments.md) for staged/resumable runs,
+read-only evaluation reuse in ablations, actual routed generation and reports.
+
+On the H100 host (`ssh mlspace`), use `configs/router_h100.yaml` with output
+`outputs/router_h100`. It uses one 20000-sequence batch per evaluation cell;
+see [measured H100 performance](docs/performance_h100.md).

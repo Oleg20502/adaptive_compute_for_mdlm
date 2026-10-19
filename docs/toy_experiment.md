@@ -9,6 +9,11 @@
 
 This document is standalone. Its purpose is to give a new researcher enough mathematical and experimental context to implement the toy study **without training a router or a large language model**.
 
+The subsequent learned-router experiment, authorized after establishing the
+Phase-0 oracle gap, is specified separately in
+[router_experiments.md](router_experiments.md). It reuses this target, frozen MDLM,
+samplers and metrics; router learning is not added to the Phase-0 commands.
+
 ---
 
 ## 1. Objective and implementation scope

@@ -160,26 +160,56 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["validate-target", "train", "evaluate", "allocate", "report", "run", "run-suite",
                                             "continue-training", "evaluate-checkpoint", "diagnose", "run-followups", "report-followups",
-                                            "run-budget-study", "report-budget-study"])
+                                            "run-budget-study", "report-budget-study", "run-router-study", "report-router-study", "route", "sample-routed"])
     parser.add_argument("--config", default="configs/chain.yaml")
     parser.add_argument("--output", required=True)
     parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--suite", choices=["smoke", "main", "ablations"], default="main")
     parser.add_argument("--source-run", help="Completed source run; read only")
     parser.add_argument("--checkpoint", default="best.pt", help="Path within source run, e.g. last.pt or checkpoints/step_60000.pt")
-    parser.add_argument("--source-root", help="Source suite root: outputs/main for follow-ups, outputs/followup for budget study")
-    parser.add_argument("--backend", choices=["all", "learned", "exact"], default="all", help="Budget-study backend")
-    parser.add_argument("--stage", choices=["all", "convergence", "sampler", "ablations"], default="all")
+    parser.add_argument("--source-root", help="Source suite root: outputs/main for follow-ups, outputs/followup for budget study, outputs/dense16 for routers")
+    parser.add_argument("--backend", choices=["all", "learned", "exact"], default="all", help="Budget/router study backend")
+    parser.add_argument("--stage", choices=["all", "convergence", "sampler", "ablations", "prepare", "train", "evaluate", "report"], default="all")
+    parser.add_argument("--evaluation-root", help="Read-only completed router-study evaluation root, for predeclared ablations")
+    parser.add_argument("--x", type=float, nargs="+", help="Conditions for route")
+    parser.add_argument("--budget", type=float, help="Mean population budget for route")
+    parser.add_argument("--router-seed", type=int, default=301)
+    parser.add_argument("--router-method", choices=["mlp", "interpolation"], default="mlp")
+    parser.add_argument("--grid", help="Saved action-grid name for route; defaults to the full grid")
+    parser.add_argument("--population", choices=["grid", "unseen"], default="grid")
+    parser.add_argument("--count", type=int, default=128, help="Sequences per condition for sample-routed")
+    parser.add_argument("--sampling-seed", type=int, default=15001, help="Routed inference RNG seed")
+    parser.add_argument("--device", choices=["cpu", "cuda"], help="Runtime device for sample-routed")
     args = parser.parse_args(argv)
     os.environ.setdefault("MPLCONFIGDIR", str(Path(args.output).resolve() / ".matplotlib"))
     cfg = config.load(args.config, args.set)
-    if args.command == "run-budget-study":
+    if args.command == "run-router-study":
+        from .router_study import run_router_study
+        run_router_study(cfg, args.output, args.source_root or "outputs/dense16", args.backend, args.stage, args.evaluation_root)
+    elif args.command == "report-router-study":
+        from .router_study import report_router_study
+        report_router_study(args.output)
+    elif args.command in {"route", "sample-routed"}:
+        if args.source_run is None or args.x is None or args.budget is None:
+            parser.error("route requires --source-run, --x and --budget")
+        from .router_study import generate_routed, route_from_run
+        if args.command == "sample-routed":
+            result = generate_routed(args.source_run,args.output,args.x,args.budget,args.router_seed,args.count,
+                                     args.sampling_seed,args.grid,args.population,args.router_method,args.device)
+        else:
+            result = route_from_run(args.source_run, args.x, args.budget, args.router_seed, args.grid, args.population, args.router_method)
+            Path(args.output).mkdir(parents=True, exist_ok=True)
+            atomic_json(Path(args.output)/"routing.json", result)
+        print(json.dumps(result, indent=2))
+    elif args.command == "run-budget-study":
         from .budget_study import run_study
         run_study(cfg, args.output, args.source_root or "outputs/followup", args.backend)
     elif args.command == "report-budget-study":
         from .budget_study import report_study
         report_study(args.output)
     elif args.command == "run-followups":
+        if args.stage not in {"all", "convergence", "sampler", "ablations"}:
+            parser.error("Follow-up stage must be all/convergence/sampler/ablations")
         from .followups import run_followups
         run_followups(cfg, args.output, args.source_root or "outputs/main", args.stage)
     elif args.command == "report-followups":

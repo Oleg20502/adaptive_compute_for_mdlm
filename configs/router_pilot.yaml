@@ -1,0 +1,18 @@
+# One source model, original x grid, two fresh final replicates. Not a final result.
+device: cuda
+evaluation:
+  seed: 12001
+  budgets: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+  samplers: [standard]
+  fresh_x_count: 0
+  samples: 20000
+  replicates: 2
+  batch_size: 512
+  mean_budgets: [2, 3, 4, 5, 6, 8, 10, 12, 14, 16]
+  frontier_points: 31
+budget_study:
+  permutation_seeds: [11]
+  training_seeds: [101]
+  backends: [learned]
+router:
+  test_midpoints: false
