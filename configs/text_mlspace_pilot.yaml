@@ -1,4 +1,4 @@
-# Server-specific working setup verified by the H100 smoke on 2026-10-24.
+# Server-specific setup: smoke 2026-10-24, batching benchmark 2026-10-25.
 # The original ammarchenko_looplm environment and upstream checkout are not patched.
 backend:
   kind: sflm
@@ -14,7 +14,7 @@ data:
   seed: 4101
 generation:
   budgets: [32, 64, 128]
-  batch_size: 2  # Verified; profile larger batches before increasing.
+  batch_size: 32  # Best measured among 2/4/8/16/32; peak allocated ~12.9 GiB.
 sampling:
   seed: 5101
   est: 4
@@ -25,4 +25,4 @@ scoring:
   timeout: 5.0
   memory_mb: 512
   output_bytes: 65536
-  workers: 2
+  workers: 4  # Measured ~11.3 scored completions/s on saved smoke outputs.

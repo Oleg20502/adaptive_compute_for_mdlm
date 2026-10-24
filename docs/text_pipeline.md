@@ -314,8 +314,11 @@ PYTHONPATH=src python -m adaptive_text run-oracle-study \
 
 Этот конфиг использует уже подготовленные checkout, checkpoint и отдельный
 venv в `outputs/text_backend_validation/` на сервере. Исходная conda-среда
-`ammarchenko_looplm` не менялась. Batch=2 подтверждён smoke; увеличение batch
-после benchmark — новый запуск. Для oracle-объёма в том же output увеличить
+`ammarchenko_looplm` не менялась. После [измерений 2026-10-25](performance_text_h100.md)
+конфиг использует batch=32 и 4 scorer workers; полный pilot ожидается за
+25–30 минут на свободной H100. Старые batch=2 коллекции продолжать с их
+исходным конфигом; для смены batch нужен новый output. Для oracle-объёма
+в том же output увеличить
 `data.questions=512`, `sampling.est=16`, `sampling.eval=16`.
 
 Проверочная копия пакета и этого конфига уже переданы в отдельную директорию
