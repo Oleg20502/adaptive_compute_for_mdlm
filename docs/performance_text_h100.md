@@ -15,15 +15,20 @@ excluded. Peak memory is allocated memory, not CUDA allocator reserved memory.
 | 8 | 16.78 | 8.29 | 4.15 | 4.18 | 14.38 |
 | 16 | 17.96 | 8.99 | 4.49 | 7.10 | 13.29 |
 | 32 | 18.90 | 9.45 | 4.72 | 12.91 | 12.64 |
+| 64 | 19.59 | 9.81 | 4.90 | 24.54 | 12.18 |
+| 128 | 19.86 | 9.92 | 4.96 | 48.07 | 12.04 |
 
 The pilot has 256 questions * (4 est + 4 eval) = 2,048 completions per K,
 6,144 overall. Generation estimate:
 
 `T_gen = 2048 * sum_K(1 / samples_per_second_K)`.
 
-Batch 32 is the fastest tested, about 2.8x faster than batch 2. Improvements
-above batch 8 are smaller; batches above 32 have not been measured. No OOM
-occurred. This benchmark measures generation time, not total pipeline time.
+The second sweep added batches 64/128 with the same warmup/repeat settings.
+No OOM occurred. Batch 128 is the fastest measured but saves only about 8 s
+over batch 64 for the full pilot, while doubling allocated memory. Batch 64
+is the recommended balance: about 27 s faster than batch 32 with substantial
+headroom on an 80GB H100. Batches above 128 have not been measured.
+This benchmark measures generation time, not total pipeline time.
 
 Scoring was measured on 48 saved smoke outputs (24 outputs repeated twice),
 with separate warmup. Each completion starts a fresh confined Python process
@@ -35,7 +40,7 @@ and loads the original scorer; this overhead is included. No GPU is used.
 | 4 | 4.25 | 11.30 | 9.06 |
 
 Generation and scoring are sequential stages in `run-oracle-study`. For batch
-32 / workers 4 the measured components predict about 21.7 minutes. Allow
+64 / workers 4 the measured components predict about 21.2 minutes. Allow
 **25–30 minutes** for the complete pilot, including imports, loading, writes,
 analysis and variation. The old batch 2 / workers 2 setup predicts about
 50.7 minutes before those extras, approximately **50–60 minutes** overall.
@@ -51,8 +56,10 @@ The measured defaults are saved in `configs/text_mlspace_pilot.yaml`. The
 existing pilot directory had not been started when updating these defaults.
 
 Raw local artifacts: `outputs/text_performance_20261025/generation.json`,
-`scoring_workers2.json`, `scoring_workers4.json`. Server artifacts live under
-`outputs/text_backend_validation/benchmark_pilot_20261025/` and the adjacent
+`generation_large_batches.json`, `scoring_workers2.json`, `scoring_workers4.json`.
+Server artifacts live under
+`outputs/text_backend_validation/benchmark_pilot_20261025/`,
+`benchmark_large_batch_20261025/` and the adjacent
 `scoring_benchmark*_20261025.json` files. Benchmark/scoring scripts and outputs
 are separate from experiment collection directories.
 
@@ -61,6 +68,6 @@ To repeat the GPU measurement after syncing the project:
 ```sh
 PYTHONPATH=src python -m adaptive_text benchmark \
   --config configs/text_mlspace_pilot.yaml --output outputs/text_benchmark \
-  --set 'benchmark.batch_sizes=[2,4,8,16,32]' \
+  --set 'benchmark.batch_sizes=[2,4,8,16,32,64,128]' \
   --set benchmark.warmup=1 --set benchmark.repeats=2
 ```

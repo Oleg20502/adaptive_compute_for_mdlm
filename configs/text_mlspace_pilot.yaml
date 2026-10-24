@@ -14,7 +14,7 @@ data:
   seed: 4101
 generation:
   budgets: [32, 64, 128]
-  batch_size: 32  # Best measured among 2/4/8/16/32; peak allocated ~12.9 GiB.
+  batch_size: 64  # ~24.5 GiB; batch 128 saves only ~8 s/pilot and uses ~48.1 GiB.
 sampling:
   seed: 5101
   est: 4
