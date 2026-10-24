@@ -1,0 +1,63 @@
+"""mdlm-text: independent experiment lifecycle, no toy imports."""
+
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+
+from .config import load
+from .io import atomic_json
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Frozen text-DLM oracle allocation experiments")
+    parser.add_argument("command", choices=["audit", "prepare-data", "benchmark", "collect",
+                                           "score", "analyze-oracle", "run-oracle-study"])
+    parser.add_argument("--config", help="YAML configuration; paths are relative to current directory")
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
+    parser.add_argument("--resume", action="store_true", help="Resume/extend collection")
+    args = parser.parse_args(argv)
+    try:
+        cfg = load(args.config, args.overrides)
+        args.output.mkdir(parents=True, exist_ok=True)
+        if args.command == "audit":
+            from .runtime import audit
+            result = audit(cfg, args.output)
+            print(f"generation ready: {result['ready_generation']}; scoring ready: {result['ready_scoring']}")
+            return 0 if result["ready_generation"] and result["ready_scoring"] else 2
+        if args.command == "prepare-data":
+            from .collection import exclusive
+            from .data import prepare
+            with exclusive(args.output):
+                result = prepare(cfg, args.output)
+                atomic_json(args.output / "config.prepared.json", cfg)
+            print(result["counts"])
+        elif args.command == "benchmark":
+            from .runtime import benchmark
+            benchmark(cfg, args.output)
+        elif args.command == "collect":
+            from .collection import collect
+            collect(cfg, args.output, resume=args.resume)
+        elif args.command == "score":
+            from .scoring import score
+            score(cfg, args.output)
+        elif args.command == "analyze-oracle":
+            from .analysis import analyze
+            analyze(cfg, args.output)
+        elif args.command == "run-oracle-study":
+            from .collection import collect
+            from .scoring import score
+            from .analysis import analyze
+            collect(cfg, args.output, resume=args.resume)
+            score(cfg, args.output)
+            analyze(cfg, args.output)
+        print(f"{args.command}: completed; artifacts: {args.output}")
+        return 0
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        print(f"mdlm-text: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

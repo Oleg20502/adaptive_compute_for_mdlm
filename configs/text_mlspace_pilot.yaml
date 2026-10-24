@@ -1,0 +1,28 @@
+# Server-specific working setup verified by the H100 smoke on 2026-10-24.
+# The original ammarchenko_looplm environment and upstream checkout are not patched.
+backend:
+  kind: sflm
+  python: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/venv/bin/python
+  upstream_root: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/s-flm
+  upstream_commit: 30def79976ca3b1cdcb5fcbfa0165524e44001de
+  checkpoint: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/weights/idlm-mdlm-tynigsm.ckpt
+  attention: sdpa
+  sdpa_backend: flash_math
+data:
+  source: gsm8k
+  questions: 256
+  seed: 4101
+generation:
+  budgets: [32, 64, 128]
+  batch_size: 2  # Verified; profile larger batches before increasing.
+sampling:
+  seed: 5101
+  est: 4
+  eval: 4
+scoring:
+  executor: landlock
+  python: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/venv/bin/python
+  timeout: 5.0
+  memory_mb: 512
+  output_bytes: 65536
+  workers: 2

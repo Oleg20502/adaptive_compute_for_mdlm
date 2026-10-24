@@ -1,0 +1,106 @@
+"""Independent text configs. Paths are relative to the invoking directory."""
+
+from copy import deepcopy
+from pathlib import Path
+import sys
+
+import yaml
+
+
+DEFAULTS = {
+    "backend": {"kind": "mock", "python": sys.executable, "upstream_root": None,
+                "checkpoint": None, "tokenizer": "HuggingFaceTB/SmolLM-135M",
+                "upstream_commit": None, "overrides": [], "attention": "sdpa", "fa3_path": None,
+                "sdpa_backend": "flash_math"},
+    "data": {"source": "mock", "path": None, "test_path": None,
+             "dataset": "openai/gsm8k", "revision": "main", "seed": 4101,
+             "dev_size": 512, "calibration_size": 512, "train_size": 4000,
+             "split": "dev", "questions": 32},
+    "generation": {"budgets": [32, 64, 128], "batch_size": 8,
+                   "length": 512, "precision": "upstream", "separator": "\\n",
+                   "temperature": 1.0, "p_nucleus": 1.0, "use_float64": True},
+    "sampling": {"seed": 5101, "est": 1, "eval": 1},
+    "scoring": {"executor": "mock", "runtime": "docker",
+                "image": "adaptive-text-scorer:1", "upstream_scorer": None,
+                "timeout": 5.0, "workers": 2, "memory": "512m",
+                "python": sys.executable, "memory_mb": 512, "output_bytes": 65536,
+                "startup_timeout": 30.0},
+    "allocation": {"budgets": list(range(32, 129, 4)), "bootstrap": 2000,
+                   "seed": 6101, "est_sizes": [1, 2, 4, 8, 16, 32, 64]},
+    "benchmark": {"batch_sizes": [1, 2, 4, 8, 16, 32], "warmup": 1, "repeats": 3},
+}
+
+
+def merge(base, update):
+    result = deepcopy(base)
+    for key, value in update.items():
+        if key not in result:
+            raise ValueError(f"Unknown text configuration key: {key}")
+        if isinstance(result[key], dict):
+            if not isinstance(value, dict):
+                raise ValueError(f"Expected mapping: {key}")
+            result[key] = merge(result[key], value)
+        else:
+            result[key] = value
+    return result
+
+
+def load(path=None, overrides=()):
+    cfg = merge(DEFAULTS, yaml.safe_load(Path(path).read_text()) or {}) if path else deepcopy(DEFAULTS)
+    for arg in overrides:
+        key, value = arg.split("=", 1)
+        node = cfg
+        parts = key.split(".")
+        for part in parts[:-1]:
+            node = node[part]
+        if parts[-1] not in node:
+            raise ValueError(f"Unknown override: {key}")
+        node[parts[-1]] = yaml.safe_load(value)
+    validate(cfg)
+    return cfg
+
+
+def validate(cfg):
+    b, d, g, s, sc, a = (cfg[k] for k in
+                          ["backend", "data", "generation", "sampling", "scoring", "allocation"])
+    if b["kind"] not in {"mock", "sflm"} or d["source"] not in {"mock", "local", "gsm8k"}:
+        raise ValueError("Unknown backend or data source")
+    if not isinstance(b["overrides"], list) or any(not isinstance(v, str) for v in b["overrides"]):
+        raise ValueError("backend.overrides must be a list of Hydra override strings")
+    if b["attention"] not in {"sdpa", "fa3"}:
+        raise ValueError("backend.attention must be sdpa or fa3")
+    if b["sdpa_backend"] not in {"auto", "flash_math", "math"}:
+        raise ValueError("backend.sdpa_backend must be auto, flash_math or math")
+    if sc["executor"] not in {"mock", "docker", "landlock"}:
+        raise ValueError("Scoring executor must be mock, docker or landlock")
+    if (type(sc["memory_mb"]) is not int or sc["memory_mb"] < 128
+            or type(sc["output_bytes"]) is not int or sc["output_bytes"] < 1024
+            or sc["startup_timeout"] <= 0):
+        raise ValueError("Invalid sandbox memory/output/startup limits")
+    if sc["executor"] == "mock" and b["kind"] != "mock":
+        raise ValueError("Mock scoring is allowed only with the mock backend")
+    if d["split"] not in {"train", "dev", "calibration", "test"}:
+        raise ValueError("Unknown data split")
+    if not g["budgets"] or g["budgets"] != sorted(set(g["budgets"])):
+        raise ValueError("generation.budgets must be sorted and unique")
+    integers = [*g["budgets"], g["batch_size"], g["length"], d["questions"],
+                s["est"], s["eval"], sc["workers"], a["bootstrap"],
+                *cfg["benchmark"]["batch_sizes"], cfg["benchmark"]["repeats"]]
+    if any(type(v) is not int or v < 1 for v in integers):
+        raise ValueError("Counts, K, batch sizes and lengths must be positive integers")
+    if any(type(d[k]) is not int or d[k] < 0 for k in ["train_size", "dev_size", "calibration_size"]):
+        raise ValueError("Invalid split sizes")
+    if any(type(s[k]) is not int or s[k] < 0 for k in ["seed"]) or type(d["seed"]) is not int:
+        raise ValueError("Explicit integer seeds required")
+    if sc["timeout"] <= 0 or not a["budgets"] or any(v <= 0 for v in a["budgets"]):
+        raise ValueError("Invalid timeout or cost caps")
+    if type(a["seed"]) is not int or a["seed"] < 0 or d["seed"] < 0:
+        raise ValueError("Invalid data/allocation seed")
+    if g["precision"] not in {"upstream", "bf16"} or g["temperature"] <= 0 or not 0 < g["p_nucleus"] <= 1:
+        raise ValueError("Invalid generation settings")
+    if any(type(v) is not int or v < 1 for v in a["est_sizes"]):
+        raise ValueError("Invalid est_sizes")
+    if d["source"] == "local" and not d["path"]:
+        raise ValueError("Local data requires data.path")
+    if cfg["benchmark"]["warmup"] < 0:
+        raise ValueError("Invalid benchmark warmup")

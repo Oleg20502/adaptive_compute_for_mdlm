@@ -1,0 +1,36 @@
+backend:
+  kind: sflm
+  python: /home/jovyan/.mlspace/envs/ammarchenko_looplm/bin/python
+  upstream_root: null
+  upstream_commit: 30def79976ca3b1cdcb5fcbfa0165524e44001de
+  checkpoint: null
+  tokenizer: HuggingFaceTB/SmolLM-135M
+  attention: sdpa
+data:
+  source: gsm8k
+  revision: main
+  dev_size: 512
+  calibration_size: 512
+  train_size: 4000
+  questions: 512
+  split: dev
+  seed: 4101
+generation:
+  budgets: [32, 64, 128]
+  batch_size: 8
+  length: 512
+  separator: '\n'
+  precision: upstream
+sampling:
+  seed: 5101
+  est: 16
+  eval: 16
+scoring:
+  executor: landlock
+  image: adaptive-text-scorer:1
+  timeout: 5.0
+  workers: 2
+allocation:
+  budgets: [32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120, 124, 128]
+  seed: 6101
+  bootstrap: 2000

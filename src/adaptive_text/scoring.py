@@ -1,0 +1,165 @@
+"""Separate, resumable scoring. Real model code never executes in the host."""
+
+import ast
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import re
+import subprocess
+import json
+
+from .collection import exclusive, shard_rows
+from .data import selected
+from .io import atomic_json, atomic_jsonl, file_hash, fingerprint, read_json, read_jsonl
+
+
+STATUSES = {"correct", "wrong_answer", "invalid_code", "missing_function", "timeout", "execution_error"}
+
+
+def mock_score(output, gold):
+    """Literal-only mock fixture checker; never execs/compiles generated programs."""
+    try:
+        tree = ast.parse(output)
+        fn = tree.body[0]
+        if (len(tree.body) != 1 or not isinstance(fn, ast.FunctionDef)
+                or fn.name != "simple_math_problem" or len(fn.body) != 1
+                or not isinstance(fn.body[0], ast.Return)):
+            raise ValueError("Not a mock fixture")
+        answer = ast.literal_eval(fn.body[0].value)
+        if type(answer) not in {int, float}:
+            raise ValueError("Not numeric")
+        text = str(gold).split("####")[-1]
+        match = re.search(r"[-+]?\$?\d[\d,]*\.?\d*", text)
+        gold_value = float(match.group().replace(",", "").replace("$", ""))
+        correct = abs(answer - gold_value) <= 1e-3
+        return {"status": "correct" if correct else "wrong_answer", "correct": correct,
+                "parsed_answer": answer}
+    except (SyntaxError, ValueError, AttributeError, IndexError, TypeError):
+        return {"status": "invalid_code", "correct": False, "parsed_answer": None}
+
+
+def scorer_path(cfg):
+    path = cfg["scoring"]["upstream_scorer"]
+    if not path and cfg["backend"]["upstream_root"]:
+        path = str(Path(cfg["backend"]["upstream_root"]) / "sandbox_gsm8k.py")
+    if not path or not Path(path).is_file():
+        raise ValueError("Set scoring.upstream_scorer to the official sandbox_gsm8k.py")
+    return Path(path).resolve()
+
+
+def docker_identity(cfg):
+    sc = cfg["scoring"]
+    result = subprocess.run([sc["runtime"], "image", "inspect", sc["image"], "--format", "{{.Id}}"],
+                            capture_output=True, text=True, timeout=30)
+    if result.returncode:
+        raise RuntimeError("Scorer container/image unavailable: " + result.stderr.strip())
+    return {"image_id": result.stdout.strip(), "scorer_sha256": file_hash(scorer_path(cfg)),
+            "runner_sha256": file_hash(Path(__file__).with_name("container_runner.py")),
+            "settings": sc}
+
+
+def docker_score(cfg, samples, gold, image_id):
+    sc = cfg["scoring"]
+    runner = Path(__file__).with_name("container_runner.py").resolve()
+    command = [sc["runtime"], "run", "--rm", "-i", "--network=none", "--read-only",
+               "--user=65534:65534", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+               "--pids-limit=32", "--cpus=1", f"--memory={sc['memory']}",
+               "--tmpfs=/tmp:rw,noexec,nosuid,size=16m,mode=1777",
+               "-e", "ADAPTIVE_TEXT_CONTAINER=1", "-e", "OPENBLAS_NUM_THREADS=1",
+               "--mount", f"type=bind,src={runner},dst=/opt/runner.py,readonly",
+               "--mount", f"type=bind,src={scorer_path(cfg)},dst=/opt/upstream_scorer.py,readonly",
+               image_id, "python", "-u", "/opt/runner.py"]
+    requests = [{"output": s["output"], "gold_answer": gold[s["example_id"]],
+                 "timeout": sc["timeout"]} for s in samples]
+    result = subprocess.run(command, input="".join(json.dumps(r) + "\n" for r in requests),
+                            capture_output=True, text=True,
+                            timeout=len(samples) * (sc["timeout"] + 3) + 30)
+    if result.returncode:
+        raise RuntimeError("Container scorer failed; samples retained: " + result.stderr[-2000:])
+    outputs = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+    if len(outputs) != len(samples):
+        raise RuntimeError("Scorer returned wrong number of results")
+    return outputs
+
+
+def landlock_identity(cfg):
+    from .sandbox_client import run
+    result, protection = run(cfg["scoring"], {}, probe=True)
+    if not result["correct"]:
+        raise RuntimeError("Sandbox probe failed")
+    return {"protection": protection, "scorer_sha256": file_hash(scorer_path(cfg)),
+            "settings": cfg["scoring"], "sources": {
+                name: file_hash(Path(__file__).with_name(name)) for name in
+                ["sandbox.py", "sandbox_runner.py", "sandbox_client.py", "sandbox_checks.py", "container_runner.py"]}}
+
+
+def landlock_score(cfg, samples, gold, protection):
+    from .sandbox_client import run
+    results = []
+    for sample in samples:
+        result, actual = run(cfg["scoring"], {"output": sample["output"],
+                            "gold_answer": gold[sample["example_id"]]}, scorer_path(cfg))
+        if actual != protection:
+            raise RuntimeError("Sandbox protection differs from the audit")
+        results.append(result)
+    return results
+
+
+def validate_scores(rows, samples, identity):
+    if len(rows) != len(samples):
+        raise ValueError("Scoring shard has the wrong length")
+    for row, sample in zip(rows, samples):
+        if (row.get("sample_hash") != fingerprint(sample) or row.get("scorer_id") != identity
+                or row.get("status") not in STATUSES or type(row.get("correct")) is not bool
+                or row["correct"] != (row["status"] == "correct")):
+            raise ValueError("Scoring shard identity or status mismatch")
+
+
+def score(cfg, output):
+    output = Path(output)
+    with exclusive(output):
+        manifest = read_json(output / "collection.json")
+        rows, _ = selected(cfg, output)
+        if [r["example_id"] for r in rows] != manifest["example_ids"]:
+            raise ValueError("Scoring selection differs from collected questions")
+        gold = {r["example_id"]: r["gold_answer"] for r in rows}
+        kind = manifest["identity"]["backend"]["kind"]
+        if cfg["scoring"]["executor"] == "mock":
+            if kind != "mock":
+                raise ValueError("Refusing mock scoring for real outputs")
+            identity = {"kind": "mock", "source": file_hash(__file__)}
+        elif cfg["scoring"]["executor"] == "docker":
+            identity = {"kind": "docker", **docker_identity(cfg)}
+        else:
+            identity = {"kind": "landlock", **landlock_identity(cfg)}
+        identity["gold_hash"] = fingerprint(gold)
+        # Gold can grow with question extension without invalidating old score rows.
+        scorer_id = fingerprint({k: v for k, v in identity.items() if k != "gold_hash"})
+        metadata_path = output / "scoring.json"
+        if metadata_path.exists() and read_json(metadata_path)["scorer_id"] != scorer_id:
+            raise ValueError("Scorer changed; use a new output directory or explicitly archive old scores")
+        atomic_json(metadata_path, {"scorer_id": scorer_id, **identity})
+
+        def process(job):
+            samples = shard_rows(output, job, manifest["experiment_id"])
+            if samples is None:
+                raise ValueError("Collection incomplete; collect missing shards first")
+            path = output / "scores" / f"{job['job_id']}.jsonl"
+            if path.exists():
+                scored = read_jsonl(path)
+                validate_scores(scored, samples, scorer_id)
+                return
+            if cfg["scoring"]["executor"] == "mock":
+                results = [mock_score(s["output"], gold[s["example_id"]]) for s in samples]
+            elif cfg["scoring"]["executor"] == "docker":
+                results = docker_score(cfg, samples, gold, identity["image_id"])
+            else:
+                results = landlock_score(cfg, samples, gold, identity["protection"])
+            scored = [{**r, "example_id": s["example_id"], "K": s["K"], "pool": s["pool"],
+                       "rollout_id": s["rollout_id"], "sample_hash": fingerprint(s),
+                       "scorer_id": scorer_id} for s, r in zip(samples, results)]
+            validate_scores(scored, samples, scorer_id)
+            atomic_jsonl(path, scored)
+
+        with ThreadPoolExecutor(max_workers=cfg["scoring"]["workers"]) as executor:
+            list(executor.map(process, manifest["jobs"]))
+        return read_json(metadata_path)

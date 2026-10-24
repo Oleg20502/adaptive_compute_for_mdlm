@@ -1,5 +1,9 @@
 # Adaptive compute for toy MDLMs
 
+The independent text-DLM pipeline is documented in
+[text_pipeline.md](docs/text_pipeline.md); its CLI is `mdlm-text` and its package
+is `adaptive_text`. It does not import or require the toy experiment package.
+
 Phase 0 implements both permutation-board and stochastic permutation-chain
 experiments from [the protocol](docs/toy_experiment.md). Train once per target/run,
 freeze the checkpoint, and compare oracle allocation with matched-average-NFE

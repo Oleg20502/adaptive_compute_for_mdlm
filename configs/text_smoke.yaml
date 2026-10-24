@@ -1,0 +1,23 @@
+# Entirely CPU/mock. Outputs are NOT scientific model measurements.
+backend:
+  kind: mock
+data:
+  source: mock
+  dev_size: 512
+  calibration_size: 512
+  train_size: 4000
+  questions: 32
+  seed: 4101
+generation:
+  budgets: [32, 64, 128]
+  batch_size: 8
+sampling:
+  seed: 5101
+  est: 1
+  eval: 1
+scoring:
+  executor: mock
+allocation:
+  budgets: [32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120, 124, 128]
+  seed: 6101
+  bootstrap: 2000
