@@ -20,6 +20,7 @@ DEFAULTS = {
                    "length": 512, "precision": "upstream", "separator": "\\n",
                    "temperature": 1.0, "p_nucleus": 1.0, "use_float64": True},
     "sampling": {"seed": 5101, "est": 1, "eval": 1},
+    "pipeline": {"parallel_scoring": True, "poll_seconds": 1.0, "progress_seconds": 30.0},
     "scoring": {"executor": "mock", "runtime": "docker",
                 "image": "adaptive-text-scorer:1", "upstream_scorer": None,
                 "timeout": 5.0, "workers": 2, "memory": "512m",
@@ -61,6 +62,11 @@ def load(path=None, overrides=()):
 
 
 def validate(cfg):
+    pipeline = cfg["pipeline"]
+    if (type(pipeline["parallel_scoring"]) is not bool
+            or any(type(pipeline[key]) not in {int, float} or not 0 < pipeline[key] < float("inf")
+                   for key in ["poll_seconds", "progress_seconds"])):
+        raise ValueError("Invalid pipeline parallel_scoring or polling/progress interval")
     b, d, g, s, sc, a = (cfg[k] for k in
                           ["backend", "data", "generation", "sampling", "scoring", "allocation"])
     if b["kind"] not in {"mock", "sflm"} or d["source"] not in {"mock", "local", "gsm8k"}:

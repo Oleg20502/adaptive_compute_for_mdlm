@@ -92,10 +92,12 @@ def landlock_identity(cfg):
                 ["sandbox.py", "sandbox_runner.py", "sandbox_client.py", "sandbox_checks.py", "container_runner.py"]}}
 
 
-def landlock_score(cfg, samples, gold, protection):
+def landlock_score(cfg, samples, gold, protection, stop=None):
     from .sandbox_client import run
     results = []
     for sample in samples:
+        if stop is not None and stop.is_set():
+            raise RuntimeError("Scoring cancelled; unfinished shard retained for resume")
         result, actual = run(cfg["scoring"], {"output": sample["output"],
                             "gold_answer": gold[sample["example_id"]]}, scorer_path(cfg))
         if actual != protection:
@@ -114,10 +116,15 @@ def validate_scores(rows, samples, identity):
             raise ValueError("Scoring shard identity or status mismatch")
 
 
-def score(cfg, output):
-    output = Path(output)
-    with exclusive(output):
-        manifest = read_json(output / "collection.json")
+class ScoringSession:
+    """Prepared identity and read-only gold; caller owns the writer lock.
+
+    process() handles one atomic sample shard, never waits for generation and
+    can be called by a bounded set of threads. Real scorer identity is unchanged.
+    """
+
+    def __init__(self, cfg, output, manifest):
+        self.cfg, self.output, self.manifest = cfg, Path(output), manifest
         rows, _ = selected(cfg, output)
         if [r["example_id"] for r in rows] != manifest["example_ids"]:
             raise ValueError("Scoring selection differs from collected questions")
@@ -134,32 +141,42 @@ def score(cfg, output):
         identity["gold_hash"] = fingerprint(gold)
         # Gold can grow with question extension without invalidating old score rows.
         scorer_id = fingerprint({k: v for k, v in identity.items() if k != "gold_hash"})
-        metadata_path = output / "scoring.json"
+        metadata_path = self.output / "scoring.json"
         if metadata_path.exists() and read_json(metadata_path)["scorer_id"] != scorer_id:
             raise ValueError("Scorer changed; use a new output directory or explicitly archive old scores")
         atomic_json(metadata_path, {"scorer_id": scorer_id, **identity})
+        self.gold, self.identity, self.scorer_id = gold, identity, scorer_id
 
-        def process(job):
-            samples = shard_rows(output, job, manifest["experiment_id"])
-            if samples is None:
-                raise ValueError("Collection incomplete; collect missing shards first")
-            path = output / "scores" / f"{job['job_id']}.jsonl"
-            if path.exists():
-                scored = read_jsonl(path)
-                validate_scores(scored, samples, scorer_id)
-                return
-            if cfg["scoring"]["executor"] == "mock":
-                results = [mock_score(s["output"], gold[s["example_id"]]) for s in samples]
-            elif cfg["scoring"]["executor"] == "docker":
-                results = docker_score(cfg, samples, gold, identity["image_id"])
-            else:
-                results = landlock_score(cfg, samples, gold, identity["protection"])
-            scored = [{**r, "example_id": s["example_id"], "K": s["K"], "pool": s["pool"],
-                       "rollout_id": s["rollout_id"], "sample_hash": fingerprint(s),
-                       "scorer_id": scorer_id} for s, r in zip(samples, results)]
-            validate_scores(scored, samples, scorer_id)
-            atomic_jsonl(path, scored)
+    def process(self, job, stop=None):
+        cfg, output = self.cfg, self.output
+        samples = shard_rows(output, job, self.manifest["experiment_id"])
+        if samples is None:
+            raise ValueError("Collection incomplete; collect missing shards first")
+        path = output / "scores" / f"{job['job_id']}.jsonl"
+        if path.exists():
+            validate_scores(read_jsonl(path), samples, self.scorer_id)
+            return 0  # Existing scores have still been validated.
+        if stop is not None and stop.is_set():
+            raise RuntimeError("Scoring cancelled; unfinished shard retained for resume")
+        if cfg["scoring"]["executor"] == "mock":
+            results = [mock_score(s["output"], self.gold[s["example_id"]]) for s in samples]
+        elif cfg["scoring"]["executor"] == "docker":
+            results = docker_score(cfg, samples, self.gold, self.identity["image_id"])
+        else:
+            results = landlock_score(cfg, samples, self.gold, self.identity["protection"], stop)
+        scored = [{**r, "example_id": s["example_id"], "K": s["K"], "pool": s["pool"],
+                   "rollout_id": s["rollout_id"], "sample_hash": fingerprint(s),
+                   "scorer_id": self.scorer_id} for s, r in zip(samples, results)]
+        validate_scores(scored, samples, self.scorer_id)
+        atomic_jsonl(path, scored)
+        return len(samples)
 
+
+def score(cfg, output):
+    output = Path(output)
+    with exclusive(output):
+        manifest = read_json(output / "collection.json")
+        session = ScoringSession(cfg, output, manifest)
         with ThreadPoolExecutor(max_workers=cfg["scoring"]["workers"]) as executor:
-            list(executor.map(process, manifest["jobs"]))
-        return read_json(metadata_path)
+            list(executor.map(session.process, manifest["jobs"]))
+        return read_json(output / "scoring.json")

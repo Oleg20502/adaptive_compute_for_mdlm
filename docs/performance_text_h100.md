@@ -39,11 +39,17 @@ and loads the original scorer; this overhead is included. No GPU is used.
 | 2 | 7.19 | 6.68 | 15.33 |
 | 4 | 4.25 | 11.30 | 9.06 |
 
-Generation and scoring are sequential stages in `run-oracle-study`. For batch
+These estimates describe the original sequential runner. For batch
 64 / workers 4 the measured components predict about 21.2 minutes. Allow
 **25–30 minutes** for the complete pilot, including imports, loading, writes,
 analysis and variation. The old batch 2 / workers 2 setup predicts about
 50.7 minutes before those extras, approximately **50–60 minutes** overall.
+
+The runner now overlaps generation and scoring by default (see
+[pipeline documentation](text_pipeline.md#параллельная-работа-в-run-oracle-study)).
+Its ideal duration is approximately the slower stage plus startup/drain time;
+the throughput under concurrent CPU/GPU load has not yet been benchmarked.
+Use `pipeline.parallel_scoring=false` to reproduce the sequential scheduling.
 
 This is an extrapolation, not a measured full-pilot duration. Scoring uses a
 small sample of outputs; many long-running programs/timeouts, shared-filesystem

@@ -1,6 +1,7 @@
 """Reconstruct policies and independent evaluation from complete raw shards."""
 
 from collections import Counter
+from contextlib import nullcontext
 import csv
 import io
 from pathlib import Path
@@ -55,9 +56,10 @@ def ci(values, weights):
     return np.quantile(weights @ values, [0.025, 0.975]).tolist()
 
 
-def analyze(cfg, output):
+def analyze(cfg, output, *, _locked=False):
     output = Path(output)
-    with exclusive(output):
+    # The streaming orchestrator holds the same writer lock across all stages.
+    with nullcontext() if _locked else exclusive(output):
         manifest, rollouts, costs, statuses, flags = utility_table(output)
         ks = manifest["identity"]["generation"]["budgets"]
         est, test = rollouts["est"].mean(axis=2), rollouts["eval"].mean(axis=2)

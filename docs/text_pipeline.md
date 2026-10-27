@@ -169,6 +169,73 @@ batch time/memory и идентификаторы задания. Logits и пр
 
 ## Изолированный scoring
 
+### Параллельная работа в run-oracle-study
+
+По умолчанию `run-oracle-study` начинает CPU-scoring готовых shards ещё во
+время GPU-генерации. Один persistent backend process загружает модель один раз;
+основной процесс отправляет атомарно сохранённые shards в ограниченный pool
+из `scoring.workers` потоков. Сгенерированные программы по-прежнему исполняются
+только в отдельных sandbox-процессах, без gold в backend requests.
+Отдельные команды `collect` и `score` сохраняют прежнее поведение.
+
+Настройки scheduling находятся отдельно от scorer identity:
+
+```yaml
+pipeline:
+  parallel_scoring: true
+  poll_seconds: 1.0
+  progress_seconds: 30.0
+```
+
+Для последовательного режима: `--set pipeline.parallel_scoring=false`.
+Количество scoring workers задаётся прежним `scoring.workers`; его изменение
+меняет scorer identity, поэтому не менять его в существующем эксперименте.
+
+Консоль и `pipeline.json` показывают состояние generation/scoring, число
+готовых и проверенных shards/outputs, backlog, активные CPU-задания и скорость
+нового scoring. `backlog_eta_seconds` — грубая оценка времени обработки текущей
+очереди по средней скорости с начала запуска; это не ETA всего эксперимента.
+Во время загрузки модели и проверки кэша показатель может быть неинформативен.
+`worker.log` содержит журнал generation worker.
+
+Общая `.writer.lock` удерживается до конца анализа. Внутренние потоки используют
+один подготовленный immutable manifest; внешний collect/score/analyze на тот же
+output получит ошибку блокировки. Анализ запускается только после успешного
+завершения producer и проверки всех score shards.
+
+Если generator завершился с ошибкой, scorer обрабатывает уже готовые shards,
+затем команда возвращает ошибку без анализа. При ошибке scoring новые CPU-задания
+останавливаются, generator продолжает сохранять ответы, а команда завершается
+с ошибкой после его окончания. Изоляция не ослабляется. `Ctrl-C`/`SIGTERM`
+останавливают принадлежащий runner процесс генерации; Landlock scoring
+прекращается между outputs после завершения текущего ограниченного вызова.
+После отключения сервера состояние восстанавливается из файлов, а не из tmux.
+
+Для продолжения используется та же команда с `--resume`. Готовые sample/score
+shards проверяются и переиспользуются. При отсутствии недостающих генераций
+модель не загружается. Generation modules и source fingerprints не изменены;
+реальные Landlock/Docker scorer identities также совместимы с прежними runs.
+Mock scorer хеширует весь scoring.py: старые mock runs требуют нового output.
+
+Для обновления серверного checkout выполнять следующие команды после окончания
+текущих процессов. Запускать из корня репозитория: прежняя standalone-копия
+`outputs/text_backend_validation/adaptive_text` автоматически не обновляется.
+
+```sh
+cd /home/jovyan/ovkashurin/adaptive_compute_for_mdlm
+git pull --ff-only
+PYTHONPATH=src outputs/text_backend_validation/venv/bin/python -u -m adaptive_text run-oracle-study \
+  --config outputs/text_pilot/config.resolved.json --output outputs/text_pilot --resume
+```
+
+Saved resolved config сохраняет фактические размеры коллекции; новые defaults
+добавляют scheduling settings. Для расширения добавить обычные `--set` overrides.
+Повторный запуск полностью готовой коллекции только проверит данные и обновит
+анализ. Этот режим уменьшает CPU-хвост на GPU-сервере с idle timeout, но не
+гарантирует хвост короче timeout при медленном/сломавшемся scoring.
+
+### Sandbox
+
 Основной серверный executor — `landlock`, Docker не требуется. Для Linux
 x86_64/aarch64 необходимы Landlock ABI >=3 и libseccomp. На mlspace проверены
 ABI 4 и libseccomp.so.2; root, установка daemon и изменения mounts не нужны.

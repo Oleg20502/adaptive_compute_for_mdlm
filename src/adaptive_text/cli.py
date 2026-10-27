@@ -46,12 +46,8 @@ def main(argv=None):
             from .analysis import analyze
             analyze(cfg, args.output)
         elif args.command == "run-oracle-study":
-            from .collection import collect
-            from .scoring import score
-            from .analysis import analyze
-            collect(cfg, args.output, resume=args.resume)
-            score(cfg, args.output)
-            analyze(cfg, args.output)
+            from .pipeline import run_oracle_study
+            run_oracle_study(cfg, args.output, resume=args.resume)
         print(f"{args.command}: completed; artifacts: {args.output}")
         return 0
     except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
