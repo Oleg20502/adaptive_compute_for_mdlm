@@ -12,6 +12,7 @@ dependencies = ["torch>=2.2", "numpy>=1.24", "scipy>=1.11", "matplotlib>=3.7", "
 [project.optional-dependencies]
 test = ["pytest>=7"]
 text-data = ["datasets>=2.18"]
+text-router = ["scikit-learn>=1.3", "transformers>=4.40"]
 
 [project.scripts]
 mdlm-toy = "adaptive_mdlm.cli:main"

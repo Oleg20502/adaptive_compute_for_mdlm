@@ -74,15 +74,25 @@ def _termination_handler():
 
 
 def run_oracle_study(cfg, output, resume=False):
+    if min(cfg["sampling"][p] for p in ["est", "eval"]) < 1:
+        raise ValueError("Oracle analysis requires positive est and eval pools")
+    return run_collection(cfg, output, resume=resume)
+
+
+def run_collection(cfg, output, resume=False, finalize=None):
+    """Shared collect/score engine; a finalizer runs under the writer lock."""
     if not cfg["pipeline"]["parallel_scoring"]:
         collect(cfg, output, resume=resume)
         score(cfg, output)
-        return analyze(cfg, output)
+        if finalize is None:
+            return analyze(cfg, output)
+        with exclusive(output):
+            return finalize(cfg, output, _locked=True)
     with _termination_handler():
-        return _run_streaming(cfg, output, resume)
+        return _run_streaming(cfg, output, resume, finalize)
 
 
-def _run_streaming(cfg, output, resume):
+def _run_streaming(cfg, output, resume, finalize=None):
     output = Path(output)
     with exclusive(output):
         if (output / "collection.json").exists() and not resume:
@@ -186,7 +196,7 @@ def _run_streaming(cfg, output, resume):
             state.update(phase="analyzing", scoring="complete")
             progress()
             # Same lock is held: external collect/score/analyze cannot race us.
-            result = analyze(cfg, output, _locked=True)
+            result = (finalize or analyze)(cfg, output, _locked=True)
             state["phase"] = "complete"
             progress()
             return result

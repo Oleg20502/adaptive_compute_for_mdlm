@@ -10,17 +10,27 @@ from .io import atomic_json
 
 
 def main(argv=None):
+    from .router.study import COMMANDS
     parser = argparse.ArgumentParser(description="Frozen text-DLM oracle allocation experiments")
     parser.add_argument("command", choices=["audit", "prepare-data", "benchmark", "collect",
-                                           "score", "analyze-oracle", "run-oracle-study"])
+                                           "score", "analyze-oracle", "run-oracle-study", *COMMANDS])
     parser.add_argument("--config", help="YAML configuration; paths are relative to current directory")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--resume", action="store_true", help="Resume/extend collection")
+    parser.add_argument("--source-root", type=Path, help="Read-only completed Phase-0 source for router stages")
+    parser.add_argument("--policy", type=Path, help="Frozen selected_policy.json for sample-routed")
+    parser.add_argument("--input", type=Path, help="Gold-free question JSONL for sample-routed")
+    parser.add_argument("--budget", type=float, default=64, help="Frozen routed policy budget")
     args = parser.parse_args(argv)
     try:
         cfg = load(args.config, args.overrides)
         args.output.mkdir(parents=True, exist_ok=True)
+        if args.command in COMMANDS:
+            from .router.study import run
+            run(args.command,cfg,args.output,args.source_root,args.resume,args.policy,args.input,args.budget)
+            print(f"{args.command}: completed; artifacts: {args.output}")
+            return 0
         if args.command == "audit":
             from .runtime import audit
             result = audit(cfg, args.output)

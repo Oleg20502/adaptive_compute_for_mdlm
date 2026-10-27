@@ -31,6 +31,10 @@ DEFAULTS = {
     "benchmark": {"batch_sizes": [1, 2, 4, 8, 16, 32], "warmup": 1, "repeats": 3},
 }
 
+# Router-only settings are deliberately absent from generation identity.
+from .router.config import DEFAULTS as ROUTER_DEFAULTS
+DEFAULTS["router"] = ROUTER_DEFAULTS
+
 
 def merge(base, update):
     result = deepcopy(base)
@@ -90,10 +94,12 @@ def validate(cfg):
     if not g["budgets"] or g["budgets"] != sorted(set(g["budgets"])):
         raise ValueError("generation.budgets must be sorted and unique")
     integers = [*g["budgets"], g["batch_size"], g["length"], d["questions"],
-                s["est"], s["eval"], sc["workers"], a["bootstrap"],
+                sc["workers"], a["bootstrap"],
                 *cfg["benchmark"]["batch_sizes"], cfg["benchmark"]["repeats"]]
     if any(type(v) is not int or v < 1 for v in integers):
         raise ValueError("Counts, K, batch sizes and lengths must be positive integers")
+    if any(type(s[k]) is not int or s[k] < 0 for k in ["est", "eval"]) or s["est"] + s["eval"] == 0:
+        raise ValueError("Rollout pools must be nonnegative with a positive total")
     if any(type(d[k]) is not int or d[k] < 0 for k in ["train_size", "dev_size", "calibration_size"]):
         raise ValueError("Invalid split sizes")
     if any(type(s[k]) is not int or s[k] < 0 for k in ["seed"]) or type(d["seed"]) is not int:
@@ -110,3 +116,5 @@ def validate(cfg):
         raise ValueError("Local data requires data.path")
     if cfg["benchmark"]["warmup"] < 0:
         raise ValueError("Invalid benchmark warmup")
+    from .router.config import validate as validate_router
+    validate_router(cfg["router"])

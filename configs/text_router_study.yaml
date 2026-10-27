@@ -1,0 +1,34 @@
+# H100 Phase 1. Existing conda libraries/upstream/Phase-0 source are not patched.
+backend:
+  kind: sflm
+  python: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/venv/bin/python
+  upstream_root: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/s-flm
+  upstream_commit: 30def79976ca3b1cdcb5fcbfa0165524e44001de
+  checkpoint: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/weights/idlm-mdlm-tynigsm.ckpt
+  attention: sdpa
+  sdpa_backend: flash_math
+data:
+  source: gsm8k
+generation:
+  budgets: [32, 64, 128]
+  batch_size: 64
+scoring:
+  executor: landlock
+  python: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/venv/bin/python
+  workers: 4
+router:
+  questions: 2048
+  rollouts: 64
+  train_sizes: [512, 1024, 2048]
+  sample_sizes: [8, 16, 32, 64]
+  dev_est: 256
+  dev_eval: 128
+  encoders: [e5, dlm]
+  heads: [linear, mlp]
+  seeds: [7101, 7102, 7103]
+  runtime_seed: 7101
+  device: cuda
+  feature_batch_size: 64
+  bootstrap: 5000
+  bootstrap_seed: 9143
+  primary_budgets: [48, 64, 80]

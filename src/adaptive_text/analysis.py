@@ -60,6 +60,8 @@ def analyze(cfg, output, *, _locked=False):
     output = Path(output)
     # The streaming orchestrator holds the same writer lock across all stages.
     with nullcontext() if _locked else exclusive(output):
+        if min(read_json(output / "collection.json")["rollouts"].values()) < 1:
+            raise ValueError("Oracle analysis requires positive est and eval pools")
         manifest, rollouts, costs, statuses, flags = utility_table(output)
         ks = manifest["identity"]["generation"]["budgets"]
         est, test = rollouts["est"].mean(axis=2), rollouts["eval"].mean(axis=2)

@@ -1,0 +1,39 @@
+# Use for BOTH the mock Phase-0 source and the subsequent CPU router study.
+data:
+  source: mock
+  dev_size: 16
+  calibration_size: 16
+  train_size: 64
+  questions: 16
+generation:
+  budgets: [2, 4, 8]
+  batch_size: 8
+sampling:
+  est: 8
+  eval: 8
+pipeline:
+  poll_seconds: 0.01
+  progress_seconds: 2
+allocation:
+  budgets: [2, 3, 4, 6, 8]
+  bootstrap: 100
+  est_sizes: [2, 4, 8]
+router:
+  questions: 32
+  rollouts: 4
+  train_sizes: [16, 32]
+  sample_sizes: [2, 4]
+  dev_est: 8
+  dev_eval: 8
+  encoders: [mock]
+  device: cpu
+  budgets: [2, 3, 4, 6, 8]
+  primary_budgets: [3, 4, 6]
+  bootstrap: 100
+  epochs: 8
+  patience: 3
+  difficulty_folds: 2
+  gain_alphas: [1.0]
+  tfidf_min_df: 1
+  benchmark_repeats: 1
+  benchmark_warmup: 0

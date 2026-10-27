@@ -1,0 +1,35 @@
+# Technical smoke using the SAME generation identity and Phase-0 manifests.
+backend:
+  kind: sflm
+  python: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/venv/bin/python
+  upstream_root: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/s-flm
+  upstream_commit: 30def79976ca3b1cdcb5fcbfa0165524e44001de
+  checkpoint: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/weights/idlm-mdlm-tynigsm.ckpt
+  attention: sdpa
+  sdpa_backend: flash_math
+data:
+  source: gsm8k
+generation:
+  budgets: [32, 64, 128]
+  batch_size: 64
+scoring:
+  executor: landlock
+  python: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/venv/bin/python
+  workers: 4
+router:
+  questions: 32
+  rollouts: 2
+  train_sizes: [16, 32]
+  sample_sizes: [2]
+  dev_est: 256
+  dev_eval: 128
+  encoders: [e5, dlm]
+  seeds: [7101]
+  epochs: 5
+  patience: 2
+  gain_alphas: [1]
+  bootstrap: 100
+  difficulty_folds: 2
+  benchmark_repeats: 1
+  benchmark_warmup: 1
+  benchmark_questions: 32
