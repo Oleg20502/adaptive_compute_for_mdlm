@@ -10,13 +10,17 @@ from .policy import calibrate_models
 from .report import analyze
 from .runtime import launch
 
-COMMANDS=['collect-router-labels','cache-router-features','train-router','calibrate-router',
+COMMANDS=['run-router-trajectory','collect-router-labels','cache-router-features','train-router','calibrate-router',
           'analyze-router','benchmark-routed','sample-routed','run-router-study']
 
 
 def run(command,cfg,output,source=None,resume=False,policy=None,inputs=None,budget=64):
     output=Path(output)
     with exclusive(output):
+        if command=='run-router-trajectory':
+            from .trajectory import run as trajectory
+            if source is None:raise ValueError('Trajectory requires --source-root pointing to a completed router study')
+            return trajectory(cfg,source,output)
         if command=='sample-routed':
             policy=policy or cfg['router']['policy']
             inputs=inputs or cfg['router']['input']

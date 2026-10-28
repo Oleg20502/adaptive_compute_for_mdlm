@@ -62,7 +62,7 @@ def gain_loss(probabilities,targets):
              targets[:,pairs[1]]+targets[:,pairs[0]])**2).mean()
 
 
-def neural_fit(x,counts,trials,dev_x,dev_counts,dev_trials,spec,r):
+def neural_fit(x,counts,trials,dev_x,dev_counts,dev_trials,spec,r,checkpoint_callback=None):
     import torch
     torch.set_num_threads(1)
     torch.set_float32_matmul_precision('highest')
@@ -91,6 +91,11 @@ def neural_fit(x,counts,trials,dev_x,dev_counts,dev_trials,spec,r):
             best=val;best_state={k:v.detach().cpu().numpy().copy() for k,v in model.state_dict().items()}
             best_epoch=epoch+1;stale=0
         else:stale+=1
+        if checkpoint_callback is not None:
+            # Diagnostic predictions may instantiate heads; preserve the training RNG.
+            devices=[torch.cuda.current_device()] if r['device']=='cuda' else []
+            with torch.random.fork_rng(devices=devices):
+                checkpoint_callback(epoch+1,model,history)
         if stale>=r['patience']:break
     return best_state,{'best_epoch':best_epoch,'best_dev_nll':best,'history':history}
 

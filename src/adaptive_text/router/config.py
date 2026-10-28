@@ -15,11 +15,15 @@ DEFAULTS = {
     "gain_alphas": [1., 10.], "difficulty_folds": 5,
     "tfidf_max_features": 50000, "tfidf_min_df": 2,
     "runtime_seed": 7101, "benchmark": True, "benchmark_repeats": 3,
+    "trajectory_epochs": [25, 50, 100, 200, 400, 800, 1200, 1600, 2000],
     "benchmark_warmup": 1, "benchmark_questions": 512, "policy": None, "input": None,
 }
 
 
 def validate(r):
+    epochs=r['trajectory_epochs']
+    if not epochs or any(type(x) is not int or x<1 for x in epochs) or epochs!=sorted(set(epochs)):
+        raise ValueError('Trajectory epochs must be sorted unique positive integers')
     counts = [r[k] for k in ["questions", "rollouts", "dev_est", "dev_eval", "bootstrap",
               "feature_batch_size", "epochs", "patience", "batch_size", "hidden_size",
               "difficulty_folds", "tfidf_max_features", "tfidf_min_df", "benchmark_repeats", "benchmark_questions"]]

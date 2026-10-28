@@ -18,7 +18,7 @@ def main(argv=None):
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--resume", action="store_true", help="Resume/extend collection")
-    parser.add_argument("--source-root", type=Path, help="Read-only completed Phase-0 source for router stages")
+    parser.add_argument("--source-root", type=Path, help="Completed Phase-0 source; for run-router-trajectory, a completed router study")
     parser.add_argument("--policy", type=Path, help="Frozen selected_policy.json for sample-routed")
     parser.add_argument("--input", type=Path, help="Gold-free question JSONL for sample-routed")
     parser.add_argument("--budget", type=float, default=64, help="Frozen routed policy budget")

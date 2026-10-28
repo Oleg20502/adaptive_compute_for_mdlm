@@ -117,6 +117,72 @@ def test_count_loss_and_gain_loss_match_definitions():
     (expected+manual).backward();assert torch.isfinite(logits.grad).all()
 
 
+def test_trajectory_checkpoint_does_not_change_training_rng():
+    cfg=load(overrides=['router.device=cpu','router.epochs=4','router.patience=10'])
+    rng=np.random.default_rng(25)
+    x=rng.normal(size=(12,5)).astype(np.float32)
+    counts=rng.integers(0,5,size=(12,3)).astype(np.float32)
+    spec=dict(head='linear',seed=71,alpha=0.)
+    a,ha=models.neural_fit(x,counts,4,x,counts,4,spec,cfg['router'])
+    saved={}
+    def checkpoint(epoch,model,history):
+        torch.rand(17)  # A diagnostic must not perturb subsequent minibatch order.
+        saved[epoch]={k:v.detach().numpy().copy() for k,v in model.state_dict().items()}
+    b,hb=models.neural_fit(x,counts,4,x,counts,4,spec,cfg['router'],checkpoint_callback=checkpoint)
+    assert ha==hb
+    for k in a:np.testing.assert_array_equal(a[k],b[k])
+    assert set(saved)=={1,2,3,4}
+
+
+def test_monotone_policy_coupling_explains_switches():
+    from adaptive_text.router.trajectory import coupling
+    a=np.array([[.5,.5,0],[0,1,0]])
+    b=np.array([[0,.5,.5],[.2,.8,0]])
+    joint=coupling(a,b)
+    np.testing.assert_allclose(joint.sum(2),a)
+    np.testing.assert_allclose(joint.sum(1),b)
+    same=coupling(a,a)
+    np.testing.assert_allclose(np.trace(same,axis1=1,axis2=2),1)
+    u=np.array([[.1,.4,.5],[.2,.8,.9]])
+    predicted=np.sum(joint*(u[:,None,:]-u[:,:,None]),axis=(1,2))
+    np.testing.assert_allclose(predicted,np.sum((b-a)*u,axis=1))
+
+
+def test_fixed_epoch_trajectory_resume_and_eval_isolation(completed,tmp_path,monkeypatch):
+    from adaptive_text.router import trajectory
+    cfg,_,source=completed
+    cfg=deepcopy(cfg);cfg['router'].update(heads=['linear'],trajectory_epochs=[1,2,3],epochs=3)
+    output=tmp_path/'trajectory'
+    study.run('run-router-trajectory',cfg,output,source)
+    assert read_json(output/'study.json')['complete']
+    assert len(read_json(output/'analysis.json')['summaries'])==3
+    assert (output/'plots/trajectory.png').exists()
+    assert (output/'transitions.csv').exists()
+    checkpoints=list((output/'checkpoints').glob('*/epoch_*/predictions.npz'))
+    assert len(checkpoints)==3
+    before={p.relative_to(output):file_hash(p) for p in checkpoints}
+    original=models.neural_fit
+    monkeypatch.setattr(models,'neural_fit',lambda *a,**kw:pytest.fail('retrained finished trajectory'))
+    study.run('run-router-trajectory',cfg,output,source)
+    assert before=={p.relative_to(output):file_hash(p) for p in checkpoints}
+    monkeypatch.setattr(models,'neural_fit',original)
+    # Eval can affect diagnostics but cannot affect checkpoint weights or predictions.
+    changed=tmp_path/'changed_source';shutil.copytree(source,changed)
+    with np.load(changed/'dev.npz') as f:arrays={k:f[k] for k in f.files}
+    arrays['eval']=1-arrays['eval'];atomic_npz(changed/'dev.npz',**arrays)
+    manifest=read_json(changed/'source.json');manifest['artifacts']['dev.npz']=file_hash(changed/'dev.npz')
+    atomic_json(changed/'source.json',manifest)
+    other=tmp_path/'other_trajectory'
+    study.run('run-router-trajectory',cfg,other,changed)
+    for p in checkpoints:
+        with np.load(p) as old,np.load(other/p.relative_to(output)) as new:
+            for k in old.files:np.testing.assert_array_equal(old[k],new[k])
+    # A corrupt saved head must fail rather than silently resume it.
+    checkpoints[0].write_bytes(b'corrupt')
+    with pytest.raises(ValueError,match='Corrupt checkpoint'):
+        study.run('run-router-trajectory',cfg,output,source)
+
+
 def test_calibration_mixture_respects_cap_and_generalizes_without_labels():
     predictions=np.array([[.1,.2,.9],[.8,.4,.3],[.1,.7,.8]])
     costs=np.array([2.,4.,8.])
