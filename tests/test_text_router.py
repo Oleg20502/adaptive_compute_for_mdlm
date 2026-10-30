@@ -215,6 +215,66 @@ def test_regularization_grid_and_selection_ignore_eval(completed,tmp_path,monkey
         study.run('run-router-trajectory',changed,tmp_path/'strict_trajectory',source)
 
 
+def test_direct_gain_ridge_objectives_and_exact_consistency():
+    from adaptive_text.router.direct_gain import ridge_path,relative_scores,pair_mse
+    rng=np.random.default_rng(81);x=rng.normal(size=(30,6));y=rng.normal(size=(30,2))
+    fitted=ridge_path(x,y,[0.,.03])
+    xc=x-x.mean(0);yc=y-y.mean(0)
+    for model in fitted:
+        w,b=model['coef'],model['intercept'];lam=model['ridge_lambda']
+        a=np.eye(2) if model['family']=='adjacent' else np.array([[1.,0],[0,1],[1,1]])
+        q=a.T@a/len(a)
+        gradient=xc.T@(xc@w-yc)@q/len(x)+lam*w
+        np.testing.assert_allclose(gradient,0,atol=1e-12)
+        np.testing.assert_allclose((x@w+b-y).mean(0),0,atol=1e-12)
+    np.testing.assert_allclose(fitted[0]['coef'],fitted[2]['coef'],atol=1e-12)
+    d=np.array([[-.2,.1],[.3,-.5]])
+    scores=relative_scores(d)
+    np.testing.assert_allclose(scores[:,2]-scores[:,1],d[:,1])
+    np.testing.assert_allclose(scores[:,1]-scores[:,0],d[:,0])
+    assert scores[0,1]<0
+    truth=rng.normal(size=(2,3));offset=np.array([[5.],[-2.]])
+    np.testing.assert_allclose(pair_mse(scores+offset,truth),pair_mse(scores,truth))
+
+
+def test_direct_gain_pipeline_and_selection_isolation(completed,tmp_path,monkeypatch):
+    from adaptive_text.router import direct_gain
+    cfg,_,source=completed;cfg=deepcopy(cfg)
+    cfg['router'].update(heads=['linear'],trajectory_epochs=[200],epochs=200,regularization_folds=2)
+    reference=tmp_path/'bce_reference'
+    study.run('run-router-trajectory',cfg,reference,source)
+    cfg['router'].update(gain_reference=str(reference),gain_ridge_lambdas=[0.,.001])
+    output=tmp_path/'gain'
+    study.run('run-router-gain-study',cfg,output,source)
+    report=read_json(output/'analysis.json')
+    assert read_json(output/'study.json')['complete']
+    assert len(report['rows'])==5
+    assert report['crossfit']['primary_rule']=='joint_routing'
+    assert len(report['crossfit']['summaries'])==7
+    assert (output/'plots/direct_gain.png').exists()
+    for c in report['crossfit']['choices']:
+        assert not set(c['selection_ids']).intersection(c['assessment_ids'])
+    monkeypatch.setattr(direct_gain,'ridge_path',lambda *a,**kw:pytest.fail('refitted cached ridge'))
+    study.run('run-router-gain-study',cfg,output,source)
+    with np.load(source/'dev.npz') as f:est,test,costs=f['est'].mean(2),f['eval'].mean(2),f['costs']
+    candidates=[]
+    for folder in (output/'models').iterdir():
+        desc=read_json(folder/'model.json')
+        with np.load(folder/'predictions.npz') as f:scores=f['dev'][None]
+        with np.load(folder/'per_question.npz') as f:alloc=f['allocations']
+        candidates.append(dict(family=desc['family'],ridge_lambda=desc['ridge_lambda'],scores=scores,allocations=alloc,overhead=0))
+    with np.load(reference/'checkpoints/seed_7101/epoch_200/predictions.npz') as f:scores=f['dev'][None]
+    with np.load(output/'baseline/per_question.npz') as f:alloc=f['allocations']
+    baseline=dict(family='bce_baseline',ridge_lambda=None,scores=scores,allocations=alloc,overhead=0)
+    folds=[np.asarray([0,2,4,6]),np.asarray([1,3,5,7])]
+    a,_=direct_gain.selection(candidates,baseline,est,test,costs,folds,20,9143)
+    b,_=direct_gain.selection(candidates,baseline,est,1-test,costs,folds,20,9143)
+    assert a['choices']==b['choices']
+    weights=next((output/'models').glob('*/weights.npz'));weights.write_bytes(b'corrupt')
+    with pytest.raises(ValueError,match='Corrupt gain checkpoint'):
+        study.run('run-router-gain-study',cfg,output,source)
+
+
 def test_calibration_mixture_respects_cap_and_generalizes_without_labels():
     predictions=np.array([[.1,.2,.9],[.8,.4,.3],[.1,.7,.8]])
     costs=np.array([2.,4.,8.])

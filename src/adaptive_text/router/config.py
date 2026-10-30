@@ -18,11 +18,17 @@ DEFAULTS = {
     "trajectory_epochs": [25, 50, 100, 200, 400, 800, 1200, 1600, 2000],
     "regularization_weight_decays": [0., .001, .01, .1, 1.],
     "regularization_folds": 4,
+    "gain_reference": None,
+    "gain_ridge_lambdas": [0., 1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, .1],
     "benchmark_warmup": 1, "benchmark_questions": 512, "policy": None, "input": None,
 }
 
 
 def validate(r):
+    ridge=r['gain_ridge_lambdas']
+    if (not ridge or any(type(x) not in {int,float} or not math.isfinite(x) or x<0 for x in ridge)
+            or len(set(ridge))!=len(ridge)):
+        raise ValueError('Gain ridge lambdas must be unique finite nonnegative numbers')
     decays=r['regularization_weight_decays']
     if (not decays or any(type(x) not in {int,float} or not math.isfinite(x) or x<0 for x in decays)
             or len(set(decays))!=len(decays)):
