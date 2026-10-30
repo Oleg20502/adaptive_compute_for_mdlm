@@ -3,6 +3,8 @@
 The independent text-DLM pipeline is documented in
 [text_pipeline.md](docs/text_pipeline.md); its CLI is `mdlm-text` and its package
 is `adaptive_text`. It does not import or require the toy experiment package.
+The [text oracle results](docs/text_oracle_results.md) summarize accuracy and
+compute gains, est/eval sensitivity, and confidence intervals.
 
 Phase 0 implements both permutation-board and stochastic permutation-chain
 experiments from [the protocol](docs/toy_experiment.md). Train once per target/run,
