@@ -183,6 +183,38 @@ def test_fixed_epoch_trajectory_resume_and_eval_isolation(completed,tmp_path,mon
         study.run('run-router-trajectory',cfg,output,source)
 
 
+def test_regularization_grid_and_selection_ignore_eval(completed,tmp_path,monkeypatch):
+    from adaptive_text.router.regularization import held_out_selection,question_folds
+    cfg,_,source=completed
+    cfg=deepcopy(cfg)
+    cfg['router'].update(heads=['linear'],trajectory_epochs=[1,200],epochs=200,
+        regularization_weight_decays=[.001,.1],regularization_folds=2)
+    output=tmp_path/'regularization'
+    study.run('run-router-regularization',cfg,output,source)
+    assert read_json(output/'study.json')['complete']
+    report=read_json(output/'analysis.json')
+    assert len(report['rows'])==4
+    assert {c['criterion'] for c in report['crossfit']['choices']}=={'baseline','bce','routing'}
+    for choice in report['crossfit']['choices']:
+        assert not set(choice['selection_ids']).intersection(choice['assessment_ids'])
+    assert (output/'plots/regularization.png').exists()
+    monkeypatch.setattr(models,'neural_fit',lambda *a,**kw:pytest.fail('retrained a finished regularization variant'))
+    study.run('run-router-regularization',cfg,output,source)
+    with np.load(source/'dev.npz') as f:est,test,costs=f['est'].mean(2),f['eval'].mean(2),f['costs']
+    candidates=[]
+    for i in [0,1]:
+        p=np.clip(est*.5+.1+i*.1,.01,.99)
+        q=np.zeros_like(est);q[:,i]=1
+        candidates.append(dict(weight_decay=.001+i,epoch=200,predictions=p[None],allocations=q[None],overhead=0))
+    folds=question_folds(len(est),2,19)
+    a,_=held_out_selection(candidates,est,test,costs,folds,0,20,19)
+    b,_=held_out_selection(candidates,est,1-test,costs,folds,0,20,19)
+    assert a['choices']==b['choices'],'eval must not affect checkpoint or regularization choice'
+    changed=deepcopy(cfg);changed['router']['weight_decay']=.1
+    with pytest.raises(ValueError,match='preserve source training setting: weight_decay'):
+        study.run('run-router-trajectory',changed,tmp_path/'strict_trajectory',source)
+
+
 def test_calibration_mixture_respects_cap_and_generalizes_without_labels():
     predictions=np.array([[.1,.2,.9],[.8,.4,.3],[.1,.7,.8]])
     costs=np.array([2.,4.,8.])

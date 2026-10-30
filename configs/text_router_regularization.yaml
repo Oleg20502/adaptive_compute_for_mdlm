@@ -1,0 +1,18 @@
+# Cached-data experiment; no generation, scoring or encoder loading.
+router:
+  questions: 2048
+  rollouts: 64
+  train_sizes: [2048]
+  sample_sizes: [64]
+  encoders: [dlm]
+  heads: [linear]
+  seeds: [7101, 7102, 7103]
+  device: cuda
+  epochs: 2000
+  trajectory_epochs: [25, 50, 100, 200, 400, 800, 1200, 1600, 2000]
+  regularization_weight_decays: [0.0, 0.001, 0.01, 0.1, 1.0]
+  regularization_folds: 4
+  bootstrap: 5000
+  bootstrap_seed: 9143
+  primary_budgets: [48, 64, 80]
+  benchmark: false

@@ -16,11 +16,19 @@ DEFAULTS = {
     "tfidf_max_features": 50000, "tfidf_min_df": 2,
     "runtime_seed": 7101, "benchmark": True, "benchmark_repeats": 3,
     "trajectory_epochs": [25, 50, 100, 200, 400, 800, 1200, 1600, 2000],
+    "regularization_weight_decays": [0., .001, .01, .1, 1.],
+    "regularization_folds": 4,
     "benchmark_warmup": 1, "benchmark_questions": 512, "policy": None, "input": None,
 }
 
 
 def validate(r):
+    decays=r['regularization_weight_decays']
+    if (not decays or any(type(x) not in {int,float} or not math.isfinite(x) or x<0 for x in decays)
+            or len(set(decays))!=len(decays)):
+        raise ValueError('Regularization weight decays must be unique finite nonnegative numbers')
+    if type(r['regularization_folds']) is not int or r['regularization_folds']<2:
+        raise ValueError('Regularization requires at least two question folds')
     epochs=r['trajectory_epochs']
     if not epochs or any(type(x) is not int or x<1 for x in epochs) or epochs!=sorted(set(epochs)):
         raise ValueError('Trajectory epochs must be sorted unique positive integers')

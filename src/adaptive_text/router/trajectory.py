@@ -54,7 +54,7 @@ def _csv(path,rows):
     writer.writeheader();writer.writerows(rows);atomic_text(path,stream.getvalue())
 
 
-def run(cfg,source,output):
+def run(cfg,source,output,*,allow_weight_decay=False):
     source,output=Path(source).resolve(),Path(output).resolve()
     if source==output or source in output.parents or output in source.parents:
         raise ValueError('Trajectory output must be separate from source')
@@ -64,13 +64,13 @@ def run(cfg,source,output):
         try:fcntl.flock(handle,fcntl.LOCK_SH|fcntl.LOCK_NB)
         except BlockingIOError as exc:raise ValueError('Source router study is being written') from exc
         try:
-            return _run(cfg,source,output)
+            return _run(cfg,source,output,allow_weight_decay=allow_weight_decay)
         except BaseException as exc:
             atomic_json(output/'study.json',{'complete':False,'error':f'{type(exc).__name__}: {exc}'})
             raise
 
 
-def _run(cfg,source,output):
+def _run(cfg,source,output,*,allow_weight_decay=False):
     r=cfg['router'];epochs=r['trajectory_epochs'];baseline=200 if 200 in epochs else epochs[0]
     if r['heads']!=['linear'] or len(r['encoders'])!=1:
         raise ValueError('Trajectory currently requires one encoder and linear heads')
@@ -78,6 +78,7 @@ def _run(cfg,source,output):
     if not read_json(source/'study.json')['complete']:raise ValueError('Source study is incomplete')
     saved=read_json(source/'config.resolved.json')['router']
     for key in ['questions','rollouts','learning_rate','weight_decay','batch_size','min_delta']:
+        if key=='weight_decay' and allow_weight_decay:continue
         if r[key]!=saved[key]:raise ValueError('Trajectory must preserve source training setting: '+key)
     encoder=r['encoders'][0]
     paths=['source.json','questions.json','dev.npz','config.resolved.json','labels/labels.npz','labels/labels.json',
