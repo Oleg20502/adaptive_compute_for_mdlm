@@ -29,6 +29,7 @@ DEFAULTS = {
     "allocation": {"budgets": list(range(32, 129, 4)), "bootstrap": 2000,
                    "seed": 6101, "est_sizes": [1, 2, 4, 8, 16, 32, 64]},
     "benchmark": {"batch_sizes": [1, 2, 4, 8, 16, 32], "warmup": 1, "repeats": 3},
+    "dev_extension": {"questions": 2048},
 }
 
 # Router-only settings are deliberately absent from generation identity.
@@ -66,6 +67,8 @@ def load(path=None, overrides=()):
 
 
 def validate(cfg):
+    if type(cfg['dev_extension']['questions']) is not int or cfg['dev_extension']['questions']<1:
+        raise ValueError('Extended dev question count must be positive')
     pipeline = cfg["pipeline"]
     if (type(pipeline["parallel_scoring"]) is not bool
             or any(type(pipeline[key]) not in {int, float} or not 0 < pipeline[key] < float("inf")

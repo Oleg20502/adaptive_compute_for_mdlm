@@ -275,6 +275,64 @@ def test_direct_gain_pipeline_and_selection_isolation(completed,tmp_path,monkeyp
         study.run('run-router-gain-study',cfg,output,source)
 
 
+def test_dev_extension_reuses_old_eval_and_only_generates_unused(completed,tmp_path,monkeypatch):
+    from adaptive_text import dev_extension
+    cfg,phase0,source=completed;cfg=deepcopy(cfg)
+    cfg['sampling'].update(est=0,eval=4);cfg['dev_extension']['questions']=12
+    original_reader=dev_extension.read_jsonl
+    def read_no_official_test(path):
+        assert Path(path).name!='test.jsonl','official test must not be read'
+        return original_reader(path)
+    monkeypatch.setattr(dev_extension,'read_jsonl',read_no_official_test)
+    original_hashes={p:file_hash(p) for p in list((phase0/'data').glob('*'))+[source/'dev.npz',source/'questions.json']}
+    output=tmp_path/'expanded'
+    prepared=dev_extension.run(cfg,source,output,prepare_only=True)
+    assert prepared==dict(legacy_questions=8,new_questions=4,total_questions=12,eval_per_question_k=4,new_generations=48)
+    assert not (output/'new_eval/collection.json').exists()
+    reserved=read_json(output/'reservation.json')
+    assert not set(reserved['new_dev_ids']).intersection(reserved['reserved_train_ids']+reserved['calibration_ids']+reserved['legacy_dev_ids'])
+    assert not (output/'new_eval/data/test.jsonl').exists()
+    dev_extension.run(cfg,source,output,resume=True)
+    assert read_json(output/'study.json')['complete']
+    assert read_json(output/'new_eval/collection.json')['rollouts']=={'est':0,'eval':4}
+    assert read_json(output/'new_eval/pipeline.json')['total_outputs']==48
+    with np.load(output/'eval.npz') as f,np.load(source/'dev.npz') as old:
+        assert f['outcomes'].shape==(12,3,4)
+        np.testing.assert_array_equal(f['outcomes'][:8],old['eval'])
+        assert f['is_new'].tolist()==[False]*8+[True]*4
+        assert f['ids'].tolist()[8:]==reserved['new_dev_ids']
+        assert set(f.files)=={'outcomes','costs','ids','is_new'}
+    request=read_json(output/'new_eval/worker_request.json')
+    assert all(set(prompt)=={'example_id','question'} for job in request['jobs'] for prompt in job['prompts'])
+    before={p:(file_hash(p),p.stat().st_mtime_ns) for p in (output/'new_eval/samples').glob('*.jsonl')}
+    import adaptive_text.pipeline as pipeline
+    original_start=pipeline._start_generator
+    def no_regeneration(c,out,jobs,eid):
+        assert not jobs,'resume regenerated completed data'
+        return original_start(c,out,jobs,eid)
+    monkeypatch.setattr(pipeline,'_start_generator',no_regeneration)
+    dev_extension.run(cfg,source,output,resume=True)
+    assert before=={p:(file_hash(p),p.stat().st_mtime_ns) for p in before}
+    assert original_hashes=={p:file_hash(p) for p in original_hashes}
+
+
+def test_dev_extension_rejects_changed_or_corrupt_preparation(completed,tmp_path):
+    from adaptive_text import dev_extension
+    cfg,_,source=completed;cfg=deepcopy(cfg)
+    cfg['sampling'].update(est=0,eval=4);cfg['dev_extension']['questions']=12
+    output=tmp_path/'extension'
+    dev_extension.run(cfg,source,output,prepare_only=True)
+    changed=deepcopy(cfg);changed['dev_extension']['questions']=13
+    with pytest.raises(ValueError,match='recipe changed'):
+        dev_extension.run(changed,source,output,prepare_only=True)
+    path=output/'new_eval/data/dev.jsonl';path.write_text('{}\n')
+    with pytest.raises(ValueError,match='Corrupt prepared artifact'):
+        dev_extension.run(cfg,source,output,prepare_only=True)
+    changed=deepcopy(cfg);changed['sampling']['est']=1
+    with pytest.raises(ValueError,match='eval only'):
+        dev_extension.run(changed,source,tmp_path/'est_rejected',prepare_only=True)
+
+
 def test_calibration_mixture_respects_cap_and_generalizes_without_labels():
     predictions=np.array([[.1,.2,.9],[.8,.4,.3],[.1,.7,.8]])
     costs=np.array([2.,4.,8.])

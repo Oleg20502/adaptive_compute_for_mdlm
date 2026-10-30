@@ -13,12 +13,12 @@ def main(argv=None):
     from .router.study import COMMANDS
     parser = argparse.ArgumentParser(description="Frozen text-DLM oracle allocation experiments")
     parser.add_argument("command", choices=["audit", "prepare-data", "benchmark", "collect",
-                                           "score", "analyze-oracle", "run-oracle-study", *COMMANDS])
+                                           "score", "analyze-oracle", "run-oracle-study", "prepare-dev-extension", "run-dev-extension", *COMMANDS])
     parser.add_argument("--config", help="YAML configuration; paths are relative to current directory")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--resume", action="store_true", help="Resume/extend collection")
-    parser.add_argument("--source-root", type=Path, help="Completed Phase-0 source; for trajectory/regularization/gain-study, a completed router study")
+    parser.add_argument("--source-root", type=Path, help="Completed Phase-0 source; for trajectory/regularization/gain-study/dev-extension, a completed router study")
     parser.add_argument("--policy", type=Path, help="Frozen selected_policy.json for sample-routed")
     parser.add_argument("--input", type=Path, help="Gold-free question JSONL for sample-routed")
     parser.add_argument("--budget", type=float, default=64, help="Frozen routed policy budget")
@@ -26,6 +26,12 @@ def main(argv=None):
     try:
         cfg = load(args.config, args.overrides)
         args.output.mkdir(parents=True, exist_ok=True)
+        if args.command in {'prepare-dev-extension','run-dev-extension'}:
+            from .dev_extension import run
+            if args.source_root is None:raise ValueError('Dev extension requires --source-root pointing to a completed router study')
+            result=run(cfg,args.source_root,args.output,prepare_only=args.command=='prepare-dev-extension',resume=args.resume)
+            print(f"{args.command}: {result}")
+            return 0
         if args.command in COMMANDS:
             from .router.study import run
             run(args.command,cfg,args.output,args.source_root,args.resume,args.policy,args.input,args.budget)
