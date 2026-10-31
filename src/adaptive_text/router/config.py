@@ -20,11 +20,18 @@ DEFAULTS = {
     "regularization_folds": 4,
     "gain_reference": None,
     "gain_ridge_lambdas": [0., 1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, .1],
+    "loss_eval_root": None,
+    "loss_new_features": None,
+    "loss_mixed_alphas": [1.,10.],
     "benchmark_warmup": 1, "benchmark_questions": 512, "policy": None, "input": None,
 }
 
 
 def validate(r):
+    alphas=r['loss_mixed_alphas']
+    if (not alphas or any(type(x) not in {int,float} or not math.isfinite(x) or x<=0 for x in alphas)
+            or len(set(alphas))!=len(alphas)):
+        raise ValueError('Mixed loss alphas must be unique finite positive numbers')
     ridge=r['gain_ridge_lambdas']
     if (not ridge or any(type(x) not in {int,float} or not math.isfinite(x) or x<0 for x in ridge)
             or len(set(ridge))!=len(ridge)):

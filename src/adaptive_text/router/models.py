@@ -62,6 +62,16 @@ def gain_loss(probabilities,targets):
              targets[:,pairs[1]]+targets[:,pairs[0]])**2).mean()
 
 
+def training_loss(logits,successes,trials,spec):
+    """Default is the original BCE + alpha gain objective."""
+    import torch
+    bce_weight=spec.get('bce_weight',1.)
+    if bce_weight<0 or spec['alpha']<0 or bce_weight+spec['alpha']==0:
+        raise ValueError('Training loss requires nonnegative, nonzero weights')
+    return (bce_weight*binomial_loss(logits,successes,trials)
+            +spec['alpha']*gain_loss(torch.sigmoid(logits),successes/trials))
+
+
 def neural_fit(x,counts,trials,dev_x,dev_counts,dev_trials,spec,r,checkpoint_callback=None):
     import torch
     torch.set_num_threads(1)
@@ -80,8 +90,7 @@ def neural_fit(x,counts,trials,dev_x,dev_counts,dev_trials,spec,r,checkpoint_cal
         for at in range(0,len(a),r['batch_size']):
             ix=order[at:at+r['batch_size']]
             logits=model(a[ix])
-            loss=binomial_loss(logits,y[ix],trials)
-            loss=loss+spec['alpha']*gain_loss(torch.sigmoid(logits),y[ix]/trials)
+            loss=training_loss(logits,y[ix],trials,spec)
             optimizer.zero_grad();loss.backward();optimizer.step()
             total+=float(loss.detach())*len(ix)
         model.eval()

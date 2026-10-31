@@ -10,13 +10,17 @@ from .policy import calibrate_models
 from .report import analyze
 from .runtime import launch
 
-COMMANDS=['run-router-gain-study','run-router-regularization','run-router-trajectory','collect-router-labels','cache-router-features','train-router','calibrate-router',
+COMMANDS=['prepare-router-loss-study','run-router-loss-study','run-router-gain-study','run-router-regularization','run-router-trajectory','collect-router-labels','cache-router-features','train-router','calibrate-router',
           'analyze-router','benchmark-routed','sample-routed','run-router-study']
 
 
 def run(command,cfg,output,source=None,resume=False,policy=None,inputs=None,budget=64):
     output=Path(output)
     with exclusive(output):
+        if command in {'prepare-router-loss-study','run-router-loss-study'}:
+            from .loss_study import run as loss_study
+            if source is None:raise ValueError('Loss study requires --source-root pointing to a completed router study')
+            return loss_study(cfg,source,output,prepare_only=command=='prepare-router-loss-study')
         if command=='run-router-gain-study':
             from .direct_gain import run as gain_study
             if source is None:raise ValueError('Gain study requires --source-root pointing to a completed router study')

@@ -333,6 +333,78 @@ def test_dev_extension_rejects_changed_or_corrupt_preparation(completed,tmp_path
         dev_extension.run(changed,source,tmp_path/'est_rejected',prepare_only=True)
 
 
+def test_controlled_loss_objectives_and_gradients():
+    logits=torch.tensor([[.1,-.4,.7],[-.6,.2,.8]],requires_grad=True)
+    counts=torch.tensor([[1.,3.,2.],[2.,1.,4.]])
+    bce=models.binomial_loss(logits,counts,4)
+    gain=models.gain_loss(logits.sigmoid(),counts/4)
+    for weight,alpha,expected in [(1.,0.,bce),(1.,10.,bce+10*gain),(0.,1.,gain)]:
+        actual=models.training_loss(logits,counts,4,dict(bce_weight=weight,alpha=alpha))
+        torch.testing.assert_close(actual,expected,rtol=0,atol=0)
+        ga=torch.autograd.grad(actual,logits,retain_graph=True)[0]
+        ge=torch.autograd.grad(expected,logits,retain_graph=True)[0]
+        torch.testing.assert_close(ga,ge,rtol=0,atol=0)
+    torch.testing.assert_close(models.training_loss(logits,counts,4,dict(alpha=1.)),bce+gain)
+    with pytest.raises(ValueError,match='nonzero'):
+        models.training_loss(logits,counts,4,dict(bce_weight=0.,alpha=0.))
+
+
+def test_loss_study_holds_new_labels_until_selection_and_resumes(completed,tmp_path,monkeypatch):
+    from adaptive_text import dev_extension
+    from adaptive_text.router import loss_study
+    from adaptive_text.router.features import cache_one
+    cfg,_,source=completed;cfg=deepcopy(cfg)
+    cfg['router'].update(heads=['linear'],trajectory_epochs=[200],epochs=200)
+    reference=tmp_path/'reference'
+    study.run('run-router-trajectory',cfg,reference,source)
+    extended=tmp_path/'extended';collect_cfg=deepcopy(cfg)
+    collect_cfg['sampling'].update(est=0,eval=4);collect_cfg['dev_extension']['questions']=12
+    dev_extension.run(collect_cfg,source,extended,resume=True)
+    new=read_json(extended/'cohorts.json')['new']
+    parts={'train':[{k:q[k] for k in ['example_id','question']} for q in new]}
+    cache_one(cfg,tmp_path/'features','mock',parts,'loss-test-features')
+    cfg['router'].update(gain_reference=str(reference),loss_eval_root=str(extended),
+        loss_new_features=str(tmp_path/'features/features/mock'),trajectory_epochs=[1,2],epochs=2,
+        regularization_weight_decays=[.001],loss_mixed_alphas=[1.])
+    output=tmp_path/'loss'
+    original_load=np.load
+    opened=[]
+    class Guard:
+        def __init__(self,inner):self.inner=inner
+        def __enter__(self):return self
+        def __exit__(self,*args):self.inner.close()
+        def __getitem__(self,key):
+            if key=='outcomes':
+                assert (output/'frozen_selections.json').exists(),'new eval read before selection'
+                opened.append(key)
+            return self.inner[key]
+    def guarded_load(path,*args,**kwargs):
+        value=original_load(path,*args,**kwargs)
+        return Guard(value) if Path(path)==extended/'eval.npz' else value
+    monkeypatch.setattr(np,'load',guarded_load)
+    study.run('prepare-router-loss-study',cfg,output,source)
+    assert read_json(output/'plan.json')['trajectories']==3
+    assert not (output/'variants').exists() and not opened
+    study.run('run-router-loss-study',cfg,output,source)
+    assert read_json(output/'study.json')['complete'] and opened
+    report=read_json(output/'analysis.json')
+    assert set(report['choices'])=={'bce_routing','bce_mse','bce_bce','bce_gain_routing','bce_gain_mse','gain_only_routing','gain_only_mse'}
+    assert (output/'plots/loss_comparison.png').exists()
+    assert (output/'plots/old_dev_curves.png').exists()
+    for row in report['results']:
+        if row['rule'] in ['gain_only_routing','bce_gain_routing']:
+            assert 'simultaneous_primary_ci_pp' in row
+    paths=list((output/'variants').glob('*/seed_*/epoch_*/weights.npz'))
+    assert len(paths)==6
+    before={p:(file_hash(p),p.stat().st_mtime_ns) for p in paths}
+    monkeypatch.setattr(models,'neural_fit',lambda *a,**kw:pytest.fail('retrained finished loss trajectory'))
+    study.run('run-router-loss-study',cfg,output,source)
+    assert before=={p:(file_hash(p),p.stat().st_mtime_ns) for p in paths}
+    paths[0].write_bytes(b'corrupt')
+    with pytest.raises(ValueError,match='Corrupt loss checkpoint'):
+        study.run('run-router-loss-study',cfg,output,source)
+
+
 def test_calibration_mixture_respects_cap_and_generalizes_without_labels():
     predictions=np.array([[.1,.2,.9],[.8,.4,.3],[.1,.7,.8]])
     costs=np.array([2.,4.,8.])
