@@ -30,6 +30,7 @@ DEFAULTS = {
                    "seed": 6101, "est_sizes": [1, 2, 4, 8, 16, 32, 64]},
     "benchmark": {"batch_sizes": [1, 2, 4, 8, 16, 32], "warmup": 1, "repeats": 3},
     "dev_extension": {"questions": 2048},
+    "train_factorial": {"questions": 4096, "eval_root": None, "new_eval_features": None, "fit": True},
 }
 
 # Router-only settings are deliberately absent from generation identity.
@@ -67,6 +68,9 @@ def load(path=None, overrides=()):
 
 
 def validate(cfg):
+    factorial=cfg['train_factorial']
+    if type(factorial['questions']) is not int or factorial['questions']<1 or type(factorial['fit']) is not bool:
+        raise ValueError('Invalid train factorial question count/fit setting')
     if type(cfg['dev_extension']['questions']) is not int or cfg['dev_extension']['questions']<1:
         raise ValueError('Extended dev question count must be positive')
     pipeline = cfg["pipeline"]

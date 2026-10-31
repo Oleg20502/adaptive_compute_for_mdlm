@@ -13,7 +13,8 @@ def main(argv=None):
     from .router.study import COMMANDS
     parser = argparse.ArgumentParser(description="Frozen text-DLM oracle allocation experiments")
     parser.add_argument("command", choices=["audit", "prepare-data", "benchmark", "collect",
-                                           "score", "analyze-oracle", "run-oracle-study", "prepare-dev-extension", "run-dev-extension", *COMMANDS])
+                                           "score", "analyze-oracle", "run-oracle-study", "prepare-dev-extension", "run-dev-extension",
+                                           "prepare-train-factorial", "run-train-factorial", *COMMANDS])
     parser.add_argument("--config", help="YAML configuration; paths are relative to current directory")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
@@ -26,6 +27,12 @@ def main(argv=None):
     try:
         cfg = load(args.config, args.overrides)
         args.output.mkdir(parents=True, exist_ok=True)
+        if args.command in {'prepare-train-factorial','run-train-factorial'}:
+            from .train_factorial import run
+            if args.source_root is None:raise ValueError('Train factorial requires a completed router study as --source-root')
+            result=run(cfg,args.source_root,args.output,prepare_only=args.command=='prepare-train-factorial',resume=args.resume)
+            print(f"{args.command}: {result}")
+            return 0
         if args.command in {'prepare-dev-extension','run-dev-extension'}:
             from .dev_extension import run
             if args.source_root is None:raise ValueError('Dev extension requires --source-root pointing to a completed router study')

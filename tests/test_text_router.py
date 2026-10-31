@@ -405,6 +405,83 @@ def test_loss_study_holds_new_labels_until_selection_and_resumes(completed,tmp_p
         study.run('run-router-loss-study',cfg,output,source)
 
 
+def test_train_factorial_nested_tables_and_fixed_head_evaluation(completed,tmp_path,monkeypatch):
+    from adaptive_text import dev_extension,train_factorial
+    from adaptive_text.router.features import cache_one
+    cfg,phase0,source=completed;cfg=deepcopy(cfg)
+    expanded=tmp_path/'expanded';c=deepcopy(cfg)
+    c['sampling'].update(est=0,eval=4);c['dev_extension']['questions']=12
+    dev_extension.run(c,source,expanded,resume=True)
+    new_eval=read_json(expanded/'cohorts.json')['new']
+    cache_one(cfg,tmp_path/'eval_features','mock',{'train':[{k:q[k] for k in ['example_id','question']} for q in new_eval]},'factorial-test-eval')
+    cfg['sampling'].update(est=8,eval=0)
+    cfg['router'].update(heads=['linear'],epochs=3)
+    cfg['train_factorial'].update(questions=52,eval_root=str(expanded),
+        new_eval_features=str(tmp_path/'eval_features/features/mock'),fit=True)
+    original_reader=train_factorial.read_jsonl
+    def no_test(path):
+        assert Path(path).name!='test.jsonl'
+        return original_reader(path)
+    monkeypatch.setattr(train_factorial,'read_jsonl',no_test)
+    originals={p:file_hash(p) for p in [source/'labels/labels.npz',source/'questions.json',expanded/'eval.npz',expanded/'reservation.json']}
+    output=tmp_path/'factorial'
+    plan=train_factorial.run(cfg,source,output,prepare_only=True)
+    assert plan['old_questions']==16 and plan['new_questions']==36
+    assert plan['new_from_reserved_train']==16 and plan['new_from_unused']==20
+    assert plan['new_generations']==16*3*4+36*3*8
+    assert not (output/'old_extra/collection.json').exists()
+    train_factorial.run(cfg,source,output,resume=True)
+    assert read_json(output/'study.json')['complete']
+    assert read_json(output/'datasets.json')['complete']
+    assert (output/'factorial.png').exists() and (output/'analysis.json').exists()
+    with np.load(source/'labels/labels.npz') as f:original=f['outcomes']
+    tables={}
+    for n,s in [(16,4),(16,8),(52,4),(52,8)]:
+        root=output/'datasets'/f'n{n}_s{s}';meta=read_json(root/'dataset.json')
+        assert meta['labels_sha256']==file_hash(root/'labels.npz')
+        with np.load(root/'labels.npz') as f:tables[n,s]=f['outcomes'];assert f['outcomes'].shape==(n,3,s)
+    np.testing.assert_array_equal(tables[16,4],original)
+    np.testing.assert_array_equal(tables[16,8][:,:,:4],original)
+    np.testing.assert_array_equal(tables[52,4],tables[52,8][:,:,:4])
+    np.testing.assert_array_equal(tables[52,8][:16],tables[16,8])
+    reservation=read_json(output/'reservation.json')
+    assert not set(reservation['new_train_ids']).intersection(reservation['old_train_ids']+reservation['dev_ids']+reservation['calibration_ids'])
+    for stage in ['old_extra','new_questions']:
+        m=read_json(output/stage/'collection.json')
+        assert m['rollouts']['eval']==0
+        assert all(set(p)=={'example_id','question'} for j in m['jobs'] for p in j['prompts'])
+        assert not (output/stage/'data/test.jsonl').exists()
+    import adaptive_text.pipeline as pipeline
+    monkeypatch.setattr(pipeline,'_start_generator',lambda *a,**kw:pytest.fail('restarted completed generation stage'))
+    monkeypatch.setattr(models,'neural_fit',lambda *a,**kw:pytest.fail('retrained cached factorial head'))
+    train_factorial.run(cfg,source,output,resume=True)
+    assert originals=={p:file_hash(p) for p in originals}
+    assert len(list((output/'heads').glob('*/seed_*/model.json')))==4
+
+
+def test_train_factorial_protects_prepared_identity_and_capacity(completed,tmp_path):
+    from adaptive_text import dev_extension,train_factorial
+    cfg,_,source=completed;cfg=deepcopy(cfg)
+    expanded=tmp_path/'expanded';c=deepcopy(cfg)
+    c['sampling'].update(est=0,eval=4);c['dev_extension']['questions']=12
+    dev_extension.run(c,source,expanded,prepare_only=True)
+    # Use a completed tiny eval collection so source completeness is checked normally.
+    dev_extension.run(c,source,expanded,resume=True)
+    cfg['sampling'].update(est=8,eval=0)
+    cfg['train_factorial'].update(questions=52,eval_root=str(expanded),fit=False)
+    output=tmp_path/'factorial'
+    train_factorial.run(cfg,source,output,prepare_only=True)
+    changed=deepcopy(cfg);changed['sampling']['seed']+=1
+    with pytest.raises(ValueError,match='recipe changed'):
+        train_factorial.run(changed,source,output,prepare_only=True)
+    changed=deepcopy(cfg);changed['train_factorial']['questions']=1000
+    with pytest.raises(ValueError,match='only .* available'):
+        train_factorial.run(changed,source,tmp_path/'oversized',prepare_only=True)
+    (output/'base.npz').write_bytes(b'corrupt')
+    with pytest.raises(ValueError,match='Corrupt prepared'):
+        train_factorial.run(cfg,source,output,prepare_only=True)
+
+
 def test_calibration_mixture_respects_cap_and_generalizes_without_labels():
     predictions=np.array([[.1,.2,.9],[.8,.4,.3],[.1,.7,.8]])
     costs=np.array([2.,4.,8.])

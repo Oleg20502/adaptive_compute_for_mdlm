@@ -1,0 +1,41 @@
+# ~39h unique new generation + short fixed-BCE training/evaluation.
+backend:
+  kind: sflm
+  python: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/venv/bin/python
+  upstream_root: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/s-flm
+  upstream_commit: 30def79976ca3b1cdcb5fcbfa0165524e44001de
+  checkpoint: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/weights/idlm-mdlm-tynigsm.ckpt
+  attention: sdpa
+  sdpa_backend: flash_math
+data:
+  source: gsm8k
+generation:
+  budgets: [32, 64, 128]
+  batch_size: 64
+sampling:
+  seed: 9101
+  est: 128
+  eval: 0
+scoring:
+  executor: landlock
+  python: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/venv/bin/python
+  workers: 4
+train_factorial:
+  questions: 4096
+  eval_root: outputs/text_dev2048_eval128
+  new_eval_features: outputs/text_router_reeval_dev2048/feature_cache/features/dlm
+  fit: true
+router:
+  encoders: [dlm]
+  heads: [linear]
+  device: cuda
+  epochs: 200
+  learning_rate: 0.001
+  batch_size: 128
+  weight_decay: 0.001
+  seeds: [7101, 7102, 7103]
+  feature_batch_size: 64
+  bootstrap: 5000
+  bootstrap_seed: 9143
+  primary_budgets: [48, 64, 80]
+  benchmark: false
