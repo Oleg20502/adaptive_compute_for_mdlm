@@ -538,3 +538,34 @@ def test_corrupt_training_artifact_is_rejected(completed,tmp_path):
 def test_mock_encoder_cannot_be_used_for_real_study():
     cfg=load();cfg['backend']['kind']='sflm'
     with pytest.raises(ValueError,match='only for mock'):Encoder(cfg,'mock')
+
+
+def test_factorial_epochs_reproduces_control_and_freezes_selection(completed,tmp_path,monkeypatch):
+    from adaptive_text import dev_extension,train_factorial,factorial_epochs
+    from adaptive_text.router.features import cache_one
+    cfg,_,source=completed;cfg=deepcopy(cfg)
+    expanded=tmp_path/'expanded';c=deepcopy(cfg)
+    c['sampling'].update(est=0,eval=4);c['dev_extension']['questions']=12
+    dev_extension.run(c,source,expanded,resume=True)
+    new_eval=read_json(expanded/'cohorts.json')['new']
+    cache_one(cfg,tmp_path/'eval_features','mock',{'train':[{k:q[k] for k in ['example_id','question']} for q in new_eval]},'epoch-test-eval')
+    cfg['sampling'].update(est=8,eval=0);cfg['router'].update(heads=['linear'],epochs=200)
+    cfg['train_factorial'].update(questions=32,eval_root=str(expanded),new_eval_features=str(tmp_path/'eval_features/features/mock'))
+    factorial=tmp_path/'factorial';train_factorial.run(cfg,source,factorial,resume=True)
+    cfg['router'].update(epochs=201,trajectory_epochs=[100,200,201])
+    output=tmp_path/'epochs';original_load=np.load
+    def guard(path,*args,**kwargs):
+        if Path(path)==expanded/'eval.npz':assert (output/'selection.json').exists()
+        return original_load(path,*args,**kwargs)
+    monkeypatch.setattr(factorial_epochs.np,'load',guard)
+    factorial_epochs.run(cfg,factorial,output)
+    assert read_json(output/'study.json')['complete']
+    assert len(read_json(output/'analysis.json')['summaries'])==9
+    assert (output/'epochs.png').exists()
+    # Epoch200 reproducibility is checked by the command itself; a changed trajectory
+    # must not perturb the control through checkpoint evaluation RNG.
+    monkeypatch.setattr(models,'neural_fit',lambda *a,**kw:pytest.fail('retrained completed epochs'))
+    factorial_epochs.run(cfg,factorial,output)
+    changed=deepcopy(cfg);changed['router']['weight_decay']=.1
+    with pytest.raises(ValueError,match='Preserve factorial training setting'):
+        factorial_epochs.run(changed,factorial,tmp_path/'changed')
