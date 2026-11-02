@@ -97,17 +97,21 @@ def audit_rows(bundle):
     return rows,refs
 
 
-def solve(cfg,bundle,output,*,call=request_json):
+def solve(cfg,bundle,output,*,call=request_json,allow_uncapped_key=False):
     bundle,output=Path(bundle).resolve(),Path(output).resolve()
     if bundle==output or bundle in output.parents or output in bundle.parents:raise ValueError('Separate audit inputs/output')
     with exclusive(output):
         rows,refs=audit_rows(bundle)
         if len(rows)!=cfg['audit_questions']:raise ValueError('Audit count differs from config')
         recipe={'config':cfg,'bundle_sha256':file_hash(bundle/'manifest.json'),'prompt':PROMPT,
+                'allow_uncapped_key':allow_uncapped_key,
                 'code_sha256':file_hash(Path(__file__))}
         identity=fingerprint(recipe)
         if (output/'identity.json').exists() and read_json(output/'identity.json')['identity']!=identity:
-            raise ValueError('Audit recipe changed; use a new output')
+            ledger_path=output/'ledger.json'
+            charged=ledger_path.exists() and bool(read_json(ledger_path)['entries'])
+            if charged or list((output/'responses').glob('*/*.json')):
+                raise ValueError('Audit recipe changed; use a new output')
         atomic_json(output/'identity.json',{'identity':identity,'recipe':recipe})
         key=os.environ.get('OPENROUTER_API_KEY')
         if not key:raise ValueError('Set OPENROUTER_API_KEY locally; never put it in YAML')
@@ -117,9 +121,10 @@ def solve(cfg,bundle,output,*,call=request_json):
         if remaining is None and info.get('limit') is not None:
             remaining=info['limit']-info.get('usage',0)
         limit=info.get('limit')
-        if (limit is None or not math.isfinite(limit) or limit>cfg['budget_usd']+1e-9
-                or remaining is None or not math.isfinite(remaining) or remaining>cfg['budget_usd']+1e-9
-                or info.get('limit_reset') is not None):
+        capped=(limit is not None and math.isfinite(limit) and limit<=cfg['budget_usd']+1e-9
+                and remaining is not None and math.isfinite(remaining) and remaining<=cfg['budget_usd']+1e-9
+                and info.get('limit_reset') is None)
+        if not capped and not allow_uncapped_key:
             raise ValueError('Use a dedicated OpenRouter key with a non-resetting $10 credit cap (or smaller)')
         ledger_path=output/'ledger.json'
         if not ledger_path.exists() and list((output/'responses').glob('*/*.json')):
@@ -228,6 +233,7 @@ def main(argv=None):
     parser.add_argument('--input',type=Path,help='Prepared safe bundle for solve/report; local TinyGSM JSONL for prepare')
     parser.add_argument('--output',required=True,type=Path)
     parser.add_argument('--ask-key',action='store_true',help='Prompt for local OpenRouter key without echo or persistent storage')
+    parser.add_argument('--allow-uncapped-key',action='store_true',help='Use existing key; retain local $10 ledger/reservations without requiring a provider key cap')
     args=parser.parse_args(argv);cfg=settings(args.config)
     if args.command=='prepare':
         from .tinygsm_prepare import prepare
@@ -237,7 +243,7 @@ def main(argv=None):
         if args.ask_key and args.command=='solve':
             import getpass
             os.environ['OPENROUTER_API_KEY']=getpass.getpass('OpenRouter API key: ')
-        result=solve(cfg,args.input,args.output) if args.command=='solve' else report(args.input,args.output)
+        result=solve(cfg,args.input,args.output,allow_uncapped_key=args.allow_uncapped_key) if args.command=='solve' else report(args.input,args.output)
     print(result)
 
 

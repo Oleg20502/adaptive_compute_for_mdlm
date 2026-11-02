@@ -125,3 +125,22 @@ def test_provider_error_never_resends_and_high_cost_is_retained(audit):
     other=out.parent/'highcost'
     with pytest.raises(ValueError,match='exceeded reservation'):solve(cfg,bundle,other,call=responder([],cost=.1))
     assert read_json(other/'ledger.json')['entries'][0]['charged_or_reserved_usd']==.1
+
+
+def test_existing_key_retains_local_budget_and_resume(audit):
+    cfg,bundle,out=audit;calls=[];normal=responder(calls)
+    def existing(endpoint,key,body=None):
+        if endpoint=='/key':return {'data':{'limit':None,'limit_remaining':None,'limit_reset':None}}
+        return normal(endpoint,key,body)
+    # A previous preflight failure must not force a new output or lose accounting.
+    with pytest.raises(ValueError,match='dedicated OpenRouter key'):solve(cfg,bundle,out,call=existing)
+    counts=solve(cfg,bundle,out,call=existing,allow_uncapped_key=True)
+    assert counts['suspected_reference_error']==1 and len(calls)==5
+    solve(cfg,bundle,out,call=existing,allow_uncapped_key=True)
+    assert len(calls)==5
+    assert read_json(out/'identity.json')['recipe']['allow_uncapped_key'] is True
+    small=deepcopy(cfg);small['budget_usd']=.001
+    other=out.parent/'small_budget'
+    counts=solve(small,bundle,other,call=existing,allow_uncapped_key=True)
+    assert counts['pending']==3 and len(calls)==5
+    assert read_json(other/'state.json')['phase']=='budget_limit'
