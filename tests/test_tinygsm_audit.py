@@ -144,3 +144,20 @@ def test_existing_key_retains_local_budget_and_resume(audit):
     counts=solve(small,bundle,other,call=existing,allow_uncapped_key=True)
     assert counts['pending']==3 and len(calls)==5
     assert read_json(other/'state.json')['phase']=='budget_limit'
+
+
+def test_truncated_model_content_is_preserved_for_diagnostics(audit):
+    cfg,bundle,out=audit;normal=responder([])
+    def truncated(endpoint,key,body=None):
+        if endpoint=='/key':return normal(endpoint,key,body)
+        assert body['response_format']['json_schema']['strict'] is True
+        assert list(body['response_format']['json_schema']['schema']['properties'])==['status','reasoning','answer']
+        return {'id':'truncated','model':body['model'],'usage':{'cost':.001},
+                'choices':[{'finish_reason':'length','message':{'content':'{"status":"solved","reasoning":"unfinished','reasoning':'partial calculation'}}]}
+    counts=solve(cfg,bundle,out,call=truncated)
+    assert counts['primary_unsolved_or_ambiguous']==3
+    saved=read_json(out/'responses/primary/0.json')
+    assert saved['parsed']['status']=='unparsed'
+    assert saved['finish_reason']=='length'
+    assert saved['model_output']['content'].endswith('unfinished')
+    assert saved['model_output']['reasoning']=='partial calculation'
