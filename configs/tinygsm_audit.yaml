@@ -1,0 +1,16 @@
+# Local OpenRouter audit; server prepares only numeric references.
+budget_usd: 10.0
+primary_model: openai/gpt-5.4
+secondary_model: anthropic/claude-sonnet-4.6
+max_tokens: 1024
+max_price_prompt_per_million: 3.0
+max_price_completion_per_million: 15.0
+seed: 10301
+audit_questions: 300
+agreement_checks: 60
+candidate_questions: 2304
+train_questions: 2048
+max_candidates_checked: 8192
+# Frozen server inputs; no GPU is used by preparation.
+source_config: configs/text_train_factorial.yaml
+protected_data: outputs/text_pilot/data
