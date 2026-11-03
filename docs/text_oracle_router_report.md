@@ -33,7 +33,11 @@ Legacy512 много раз участвовали в разработке и в
 
 Пусть $u_{i,K}$ — вероятность правильного ответа генератора для вопроса$i приK, а $q_{i,K}$ — вероятность выбораK. Тогда
 
-$$A(q)=rac1N\sum_{i,K}q_{i,K}u_{i,K},\qquad C(q)=rac1N\sum_{i,K}q_{i,K}K+h.$$
+$$
+A(q)=\frac{1}{N}\sum_{i,K}q_{i,K}u_{i,K},
+\qquad
+C(q)=\frac{1}{N}\sum_{i,K}q_{i,K}K+h.
+$$
 
 Для oracle и independent $h=0$, для DLM-feature router $h=1$: один дополнительный forward для получения признаков. Предварительная стоимость сбора utility-таблиц и обучения головы не входит в deployment NFE одной генерации; она учитывается отдельно как исследовательские затраты.
 
@@ -43,17 +47,23 @@ $$A(q)=rac1N\sum_{i,K}q_{i,K}u_{i,K},\qquad C(q)=rac1N\sum_{i,K}q_{i,K}K+h.$$
 
 Все policies выбираются без eval-ответов. Финальная accuracy оценивается по тем же независимым eval 128 для каждого метода.
 
-$$\Delta A_{
-m pp}(B)=100[A_m(B)-A_{ind}(B)],$$
-$$g_A(B)=100\left[rac{A_m(B)}{A_{ind}(B)}-1
-ight]\%. $$
+$$
+\Delta A_{\mathrm{pp}}(B)=100\left[A_m(B)-A_{ind}(B)\right].
+$$
+
+$$
+g_A(B)=100\left[\frac{A_m(B)}{A_{ind}(B)}-1\right]\%.
+$$
 
 В первом случае единица — процентный пункт, во втором — процент относительно accuracy baseline. Это не relative error reduction. Baseline сопоставляется с **фактическим** средним NFE метода, а не просто с номинальным cap.
 
 Для обратных кривых $C_m(a)$ — минимальный средний NFE для достижения accuracy≥a на нижней выпуклой оболочке измеренных frozen-policy точек. Разрешены случайные смеси policies; все методы могут также использовать fixed K без запуска feature extractor. Экстраполяции за измеренную максимальную accuracy нет.
 
-$$\mathrm{compute\ gain}(a)=100\left[1-rac{C_m(a)}{C_{ind}(a)}
-ight]\%,\qquad \mathrm{NFE\ ratio}(a)=rac{C_{ind}(a)}{C_m(a)}.$$
+$$
+\mathrm{compute\ gain}(a)=100\left[1-\frac{C_m(a)}{C_{ind}(a)}\right]\%,
+\qquad
+\mathrm{NFE\ ratio}(a)=\frac{C_{ind}(a)}{C_m(a)}.
+$$
 
 В этом отчёте compute_gain означает **долю сэкономленного NFE**. Для устранения неоднозначности рядом показан и NFE ratio: например, 20% savings соответствуют 1,25×, а не 1,20×.
 
