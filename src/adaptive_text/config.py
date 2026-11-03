@@ -31,6 +31,8 @@ DEFAULTS = {
     "benchmark": {"batch_sizes": [1, 2, 4, 8, 16, 32], "warmup": 1, "repeats": 3},
     "dev_extension": {"questions": 2048},
     "train_factorial": {"questions": 4096, "eval_root": None, "new_eval_features": None, "fit": True},
+    "boosting": {"depths": [2, 4, 6], "l2_leaf_regs": [10., 30.], "checkpoints": [100, 300, 1000],
+                 "learning_rate": .03, "threads": 8, "border_count": 128},
 }
 
 # Router-only settings are deliberately absent from generation identity.
@@ -68,6 +70,18 @@ def load(path=None, overrides=()):
 
 
 def validate(cfg):
+    import math
+    boost=cfg['boosting']
+    for key in ['depths','checkpoints']:
+        if not boost[key] or boost[key]!=sorted(set(boost[key])) or any(type(v) is not int or v<1 for v in boost[key]):
+            raise ValueError('Invalid boosting '+key)
+    if max(boost['depths'])>16:raise ValueError('Boosting depth exceeds16')
+    if (not boost['l2_leaf_regs'] or len(set(boost['l2_leaf_regs']))!=len(boost['l2_leaf_regs'])
+            or any(type(v) not in {int,float} or not math.isfinite(v) or v<=0 for v in boost['l2_leaf_regs'])):
+        raise ValueError('Invalid boosting L2')
+    if any(type(boost[k]) is not int or boost[k]<1 for k in ['threads','border_count']):raise ValueError('Invalid boosting thread/border count')
+    if type(boost['learning_rate']) not in {int,float} or not math.isfinite(boost['learning_rate']) or not 0<boost['learning_rate']<=1:
+        raise ValueError('Invalid boosting learning rate')
     factorial=cfg['train_factorial']
     if type(factorial['questions']) is not int or factorial['questions']<1 or type(factorial['fit']) is not bool:
         raise ValueError('Invalid train factorial question count/fit setting')

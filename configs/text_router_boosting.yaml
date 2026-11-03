@@ -1,0 +1,21 @@
+# Frozen saved embeddings and N4096 S128 labels; CPU heads only.
+router:
+  questions: 4096
+  rollouts: 128
+  train_sizes: [4096]
+  sample_sizes: [128]
+  encoders: [dlm]
+  heads: [linear]
+  seeds: [7101, 7102, 7103]
+  device: cpu
+  primary_budgets: [48, 64, 80]
+  bootstrap: 5000
+  bootstrap_seed: 9143
+  benchmark: false
+boosting:
+  depths: [2, 4, 6]
+  l2_leaf_regs: [10.0, 30.0]
+  checkpoints: [100, 300, 1000]
+  learning_rate: 0.03
+  threads: 8
+  border_count: 128

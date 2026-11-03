@@ -569,3 +569,56 @@ def test_factorial_epochs_reproduces_control_and_freezes_selection(completed,tmp
     changed=deepcopy(cfg);changed['router']['weight_decay']=.1
     with pytest.raises(ValueError,match='Preserve factorial training setting'):
         factorial_epochs.run(changed,factorial,tmp_path/'changed')
+
+
+def test_boosting_on_saved_factorial_selects_before_eval_and_resumes(completed,tmp_path,monkeypatch):
+    pytest.importorskip('catboost')
+    from adaptive_text import dev_extension,train_factorial,boosting_study,boosting_data
+    from adaptive_text.router.features import cache_one
+    from catboost import CatBoostClassifier,CatBoostRegressor
+    cfg,_,source=completed;cfg=deepcopy(cfg)
+    expanded=tmp_path/'expanded';c=deepcopy(cfg)
+    c['sampling'].update(est=0,eval=4);c['dev_extension']['questions']=12
+    dev_extension.run(c,source,expanded,resume=True)
+    new_eval=read_json(expanded/'cohorts.json')['new']
+    cache_one(cfg,tmp_path/'eval_features','mock',{'train':[{k:q[k] for k in ['example_id','question']} for q in new_eval]},'boost-test-eval')
+    cfg['sampling'].update(est=8,eval=0);cfg['router'].update(heads=['linear'],epochs=3)
+    cfg['train_factorial'].update(questions=32,eval_root=str(expanded),new_eval_features=str(tmp_path/'eval_features/features/mock'))
+    factorial=tmp_path/'factorial';train_factorial.run(cfg,source,factorial,resume=True)
+    cfg['router'].update(questions=32,rollouts=8,train_sizes=[32],sample_sizes=[8])
+    cfg['boosting'].update(depths=[2],l2_leaf_regs=[10.],checkpoints=[2,4],threads=1,border_count=8)
+    output=tmp_path/'boost';original=boosting_data.load_evaluation
+    snapshots={p:file_hash(p) for p in [factorial/'datasets/n32_s8/labels.npz',expanded/'eval.npz',source/'dev.npz']}
+    def guard(data):
+        assert (output/'selection.json').exists()
+        assert set(read_json(output/'selection.json')['winners'])=={'bce','gain'}
+        return original(data)
+    monkeypatch.setattr(boosting_data,'load_evaluation',guard)
+    boosting_study.run(cfg,factorial,output)
+    assert read_json(output/'study.json')['complete']
+    a=read_json(output/'analysis.json')
+    assert len(a['results'])==9 and len(a['contrasts'])==6
+    assert sum(v['primary'] for v in a['contrasts'])==1
+    assert (output/'comparison.png').exists()
+    index=read_json(output/'model_index.json');assert len(index)==2
+    for spec in index:
+        with np.load(Path(spec['folder'])/'predictions_4.npz') as f:
+            if spec['family']=='bce':assert np.all((f['legacy']>=0)&(f['legacy']<=1))
+            else:np.testing.assert_array_equal(f['legacy'][:,0],0.)
+    monkeypatch.setattr(CatBoostClassifier,'fit',lambda *a,**k:pytest.fail('retrained completed boosting'))
+    monkeypatch.setattr(CatBoostRegressor,'fit',lambda *a,**k:pytest.fail('retrained completed boosting'))
+    boosting_study.run(cfg,factorial,output)
+    assert snapshots=={p:file_hash(p) for p in snapshots}
+    target=factorial/'datasets/n32_s8/labels.npz'
+    with target.open('ab') as f:f.write(b'corruption')
+    with pytest.raises(ValueError,match='Corrupt factorial labels'):boosting_study.run(cfg,factorial,output)
+
+
+def test_boosting_gain_identity_and_config_validation():
+    from adaptive_text.boosting_study import relative_scores,pair_error
+    d=np.array([[-.3,.1],[.2,-.4]])
+    p=relative_scores(d)
+    np.testing.assert_allclose(p[:,2]-p[:,0],d.sum(1))
+    assert p.min()<0 # no sigmoid/clipping or positivity assumption
+    assert pair_error(p,p)==0
+    with pytest.raises(ValueError,match='boosting checkpoints'):load(overrides=['boosting.checkpoints=[100,10]'])
