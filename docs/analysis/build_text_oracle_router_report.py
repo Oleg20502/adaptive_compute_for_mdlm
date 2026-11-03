@@ -144,18 +144,18 @@ def main():
         fig,ax=plt.subplots(figsize=(8,4.7))
         for name,rows in curves.items():
             x=np.array([v['mean_nfe'] for v in rows]);z=np.array([v[field] for v in rows]);bounds=np.array([v[ci] for v in rows])
-            ax.plot(x,z,color=colors[name],label=labels[name]);ax.fill_between(x,bounds[:,0],bounds[:,1],color=colors[name],alpha=.13)
+            ax.plot(x,z,color=colors[name],label=labels[name])
+            if field!='accuracy_pct':ax.fill_between(x,bounds[:,0],bounds[:,1],color=colors[name],alpha=.13)
         if field=='accuracy_pct':ax.scatter(costs,100*y.mean(0),marker='s',s=25,color='black',zorder=4,label='Shared fixed-K references')
         ax.set(xlabel='Actual mean NFE (router includes +1 feature NFE)',ylabel=ylabel);ax.legend(fontsize=9);save(fig,filename)
     fig,ax=plt.subplots(figsize=(8,4.7))
     for name,result in inverse_results.items():
-        bounds=np.array([[np.nan if v is None else v for v in row] for row in result['ci']]);ax.plot(100*targets,result['mean_nfe'],color=colors[name],label=labels[name]);ax.fill_between(100*targets,bounds[:,0],bounds[:,1],color=colors[name],alpha=.13)
+        ax.plot(100*targets,result['mean_nfe'],color=colors[name],label=labels[name])
     ax.set(xlabel='Target accuracy (%)',ylabel='Minimum mean NFE (convex envelope)');ax.legend(fontsize=9);save(fig,'compute_for_accuracy')
     fig,axes=plt.subplots(1,2,figsize=(12,4.5))
     for name,result in savings.items():
         for ax,field,ci in zip(axes,['savings_pct','speedup'],['savings_ci','speedup_ci']):
-            bounds=np.array([[np.nan if v is None else v for v in row] for row in result[ci]])
-            ax.plot(100*targets,result[field],color=colors[name],label=labels[name]);ax.fill_between(100*targets,bounds[:,0],bounds[:,1],color=colors[name],alpha=.15)
+            ax.plot(100*targets,result[field],color=colors[name],label=labels[name])
     axes[0].axhline(0,color=colors['independent'],ls='--',label='Independent');axes[1].axhline(1,color=colors['independent'],ls='--',label='Independent')
     axes[0].set(ylabel='Compute savings vs independent (%)');axes[1].set(ylabel='NFE ratio: independent / method')
     for ax in axes:ax.set_xlabel('Target accuracy (%)');ax.legend(fontsize=8)
