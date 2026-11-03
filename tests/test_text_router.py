@@ -622,3 +622,50 @@ def test_boosting_gain_identity_and_config_validation():
     assert p.min()<0 # no sigmoid/clipping or positivity assumption
     assert pair_error(p,p)==0
     with pytest.raises(ValueError,match='boosting checkpoints'):load(overrides=['boosting.checkpoints=[100,10]'])
+
+
+def test_small_mlp_frozen_selection_resume_and_controls(completed,tmp_path,monkeypatch):
+    from adaptive_text import dev_extension,train_factorial,small_mlp,boosting_data
+    from adaptive_text.router.features import cache_one
+    cfg,_,source=completed;cfg=deepcopy(cfg)
+    expanded=tmp_path/'expanded';c=deepcopy(cfg)
+    c['sampling'].update(est=0,eval=4);c['dev_extension']['questions']=12
+    dev_extension.run(c,source,expanded,resume=True)
+    new_eval=read_json(expanded/'cohorts.json')['new']
+    cache_one(cfg,tmp_path/'eval_features','mock',{'train':[{k:q[k] for k in ['example_id','question']} for q in new_eval]},'small-mlp-test')
+    cfg['sampling'].update(est=8,eval=0);cfg['router'].update(heads=['linear'],epochs=3)
+    cfg['train_factorial'].update(questions=32,eval_root=str(expanded),new_eval_features=str(tmp_path/'eval_features/features/mock'))
+    factorial=tmp_path/'factorial';train_factorial.run(cfg,source,factorial,resume=True)
+    cfg['router'].update(questions=32,rollouts=8,train_sizes=[32],sample_sizes=[8],heads=['mlp'],epochs=4)
+    cfg['small_mlp'].update(hidden_sizes=[2,4],weight_decays=[.01],checkpoints=[2,4])
+    output=tmp_path/'small';original=boosting_data.load_evaluation
+    protected={p:file_hash(p) for p in [source/'dev.npz',expanded/'eval.npz',factorial/'datasets/n32_s8/labels.npz']}
+    def guard(data):
+        assert (output/'selection.json').exists()
+        return original(data)
+    monkeypatch.setattr(boosting_data,'load_evaluation',guard)
+    small_mlp.run(cfg,factorial,output)
+    a=read_json(output/'analysis.json')
+    assert read_json(output/'study.json')['complete']
+    assert len(a['results'])==12 and len(a['contrasts'])==9
+    assert sum(v['primary'] for v in a['contrasts'])==1
+    assert (output/'comparison.png').exists() and (output/'selection_curves.png').exists()
+    selected=a['selection']['winners']['selected']
+    width=a['selection']['winners'][f"hidden_{selected['hidden']}"]
+    assert selected==width
+    for marker in (output/'runs').glob('*/seed_*/epoch_*/model.json'):
+        desc=read_json(marker)
+        assert desc['head']=='mlp' and desc['alpha']==0 and desc['bce_weight']==1
+        assert len(desc['history'])==desc['epoch']
+        with np.load(marker.parent/'weights.npz') as f:
+            assert desc['parameter_count']==sum(f[k].size for k in f.files)
+            assert f['1.weight'].shape[0]==desc['network']['hidden_size']
+    monkeypatch.setattr(models,'neural_fit',lambda *a,**k:pytest.fail('retrained completed small MLP'))
+    small_mlp.run(cfg,factorial,output)
+    assert protected=={p:file_hash(p) for p in protected}
+    changed=deepcopy(cfg);changed['router']['learning_rate']*=2
+    with pytest.raises(ValueError,match='Preserve factorial optimizer'):small_mlp.run(changed,factorial,tmp_path/'changed')
+
+
+def test_small_mlp_config_rejects_duplicate_widths():
+    with pytest.raises(ValueError,match='small MLP hidden_sizes'):load(overrides=['small_mlp.hidden_sizes=[16,16]'])

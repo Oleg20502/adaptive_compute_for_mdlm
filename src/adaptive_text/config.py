@@ -33,6 +33,8 @@ DEFAULTS = {
     "train_factorial": {"questions": 4096, "eval_root": None, "new_eval_features": None, "fit": True},
     "boosting": {"depths": [2, 4, 6], "l2_leaf_regs": [10., 30.], "checkpoints": [100, 300, 1000],
                  "learning_rate": .03, "threads": 8, "border_count": 128},
+    "small_mlp": {"hidden_sizes": [16, 32], "weight_decays": [.001, .01, .1],
+                  "checkpoints": [25, 50, 100, 200, 400]},
 }
 
 # Router-only settings are deliberately absent from generation identity.
@@ -71,6 +73,13 @@ def load(path=None, overrides=()):
 
 def validate(cfg):
     import math
+    mlp=cfg['small_mlp']
+    for key in ['hidden_sizes','checkpoints']:
+        if not mlp[key] or mlp[key]!=sorted(set(mlp[key])) or any(type(v) is not int or v<1 for v in mlp[key]):
+            raise ValueError('Invalid small MLP '+key)
+    if (not mlp['weight_decays'] or len(set(mlp['weight_decays']))!=len(mlp['weight_decays'])
+            or any(type(v) not in {int,float} or not math.isfinite(v) or v<0 for v in mlp['weight_decays'])):
+        raise ValueError('Invalid small MLP decay')
     boost=cfg['boosting']
     for key in ['depths','checkpoints']:
         if not boost[key] or boost[key]!=sorted(set(boost[key])) or any(type(v) is not int or v<1 for v in boost[key]):
