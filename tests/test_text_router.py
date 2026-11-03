@@ -669,3 +669,48 @@ def test_small_mlp_frozen_selection_resume_and_controls(completed,tmp_path,monke
 
 def test_small_mlp_config_rejects_duplicate_widths():
     with pytest.raises(ValueError,match='small MLP hidden_sizes'):load(overrides=['small_mlp.hidden_sizes=[16,16]'])
+
+
+def test_mlp_blend_endpoints_and_followup_protocol(completed,tmp_path,monkeypatch):
+    from adaptive_text import dev_extension,train_factorial,small_mlp,mlp_followups,boosting_data
+    from adaptive_text.router.features import cache_one
+    cfg,_,source=completed;cfg=deepcopy(cfg)
+    expanded=tmp_path/'expanded';c=deepcopy(cfg)
+    c['sampling'].update(est=0,eval=4);c['dev_extension']['questions']=12
+    dev_extension.run(c,source,expanded,resume=True)
+    new_eval=read_json(expanded/'cohorts.json')['new']
+    cache_one(cfg,tmp_path/'eval_features','mock',{'train':[{k:q[k] for k in ['example_id','question']} for q in new_eval]},'followup-test')
+    cfg['sampling'].update(est=8,eval=0);cfg['router'].update(heads=['linear'],epochs=3)
+    cfg['train_factorial'].update(questions=32,eval_root=str(expanded),new_eval_features=str(tmp_path/'eval_features/features/mock'))
+    factorial=tmp_path/'factorial';train_factorial.run(cfg,source,factorial,resume=True)
+    cfg['router'].update(questions=32,rollouts=8,train_sizes=[32],sample_sizes=[8],heads=['mlp'],epochs=4)
+    cfg['small_mlp'].update(hidden_sizes=[2,4],weight_decays=[.01],checkpoints=[2,4])
+    reference=tmp_path/'reference';small_mlp.run(cfg,factorial,reference)
+    cfg['mlp_followup'].update(reference_root=str(reference),dropouts=[0,.1,.3],blend_weights=[0,.25,1])
+    original=boosting_data.load_evaluation;active=[None]
+    def guard(data):
+        assert (active[0]/'selection.json').exists()
+        return original(data)
+    monkeypatch.setattr(boosting_data,'load_evaluation',guard)
+    output=tmp_path/'blend';active[0]=output
+    original_fit=models.neural_fit
+    monkeypatch.setattr(models,'neural_fit',lambda *a,**k:pytest.fail('blend trained a head'))
+    mlp_followups.run(cfg,factorial,output,'blend')
+    for baseline in boosting_data.load_inputs(cfg,factorial)['baselines']:
+        with np.load(output/'runs/alpha_0'/f"seed_{baseline['seed']}"/'epoch_1/predictions.npz') as f:
+            for part in ['legacy','new','calibration']:np.testing.assert_array_equal(f[part],baseline['scores'][part])
+    assert read_json(output/'study.json')['complete']
+    mlp_followups.run(cfg,factorial,output,'blend')
+    monkeypatch.setattr(models,'neural_fit',original_fit)
+    output=tmp_path/'dropout';active[0]=output
+    before={p:file_hash(p) for p in reference.glob('runs/*/*/*/model.json')}
+    mlp_followups.run(cfg,factorial,output,'dropout')
+    assert read_json(output/'study.json')['complete']
+    assert not (output/'stages/dropout_0.1').exists()
+    assert before=={p:file_hash(p) for p in before}
+    assert len(read_json(output/'selection.json')['candidates'])==12
+    assert (output/'runs/p0.1__h2_wd0.01').is_symlink()
+    monkeypatch.setattr(models,'neural_fit',lambda *a,**k:pytest.fail('retrained completed dropout'))
+    mlp_followups.run(cfg,factorial,output,'dropout')
+    np.testing.assert_array_equal(mlp_followups.blend_scores(np.array([1.]),np.array([0.]),0),[1.])
+    with pytest.raises(ValueError,match='both endpoints'):load(overrides=['mlp_followup.blend_weights=[0,.5]'])

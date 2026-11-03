@@ -1,0 +1,25 @@
+# Saved predictions only, no training.
+router:
+  questions: 4096
+  rollouts: 128
+  train_sizes: [4096]
+  sample_sizes: [128]
+  encoders: [dlm]
+  heads: [mlp]
+  seeds: [7101, 7102, 7103]
+  device: cpu
+  epochs: 400
+  learning_rate: 0.001
+  batch_size: 128
+  primary_budgets: [48, 64, 80]
+  bootstrap: 5000
+  bootstrap_seed: 9143
+  benchmark: false
+small_mlp:
+  hidden_sizes: [16, 32]
+  weight_decays: [0.1]
+  checkpoints: [25, 50, 100, 200, 400]
+mlp_followup:
+  reference_root: outputs/text_router_small_mlp
+  dropouts: [0.0, 0.1, 0.3, 0.5]
+  blend_weights: [0.0, 0.1, 0.25, 0.5, 0.75, 1.0]

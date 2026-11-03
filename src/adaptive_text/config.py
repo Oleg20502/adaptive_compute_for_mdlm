@@ -35,6 +35,8 @@ DEFAULTS = {
                  "learning_rate": .03, "threads": 8, "border_count": 128},
     "small_mlp": {"hidden_sizes": [16, 32], "weight_decays": [.001, .01, .1],
                   "checkpoints": [25, 50, 100, 200, 400]},
+    "mlp_followup": {"reference_root": "outputs/text_router_small_mlp", "dropouts": [0., .1, .3, .5],
+                     "blend_weights": [0., .1, .25, .5, .75, 1.]},
 }
 
 # Router-only settings are deliberately absent from generation identity.
@@ -73,6 +75,13 @@ def load(path=None, overrides=()):
 
 def validate(cfg):
     import math
+    follow=cfg['mlp_followup']
+    for key in ['dropouts','blend_weights']:
+        values=follow[key]
+        if (not values or values!=sorted(set(values)) or any(type(v) not in {int,float} or not math.isfinite(v)
+                or v<0 or v>1 or (key=='dropouts' and v==1) for v in values)):
+            raise ValueError('Invalid MLP followup '+key)
+    if not {0,1}.issubset(follow['blend_weights']):raise ValueError('Blend grid must include both endpoints')
     mlp=cfg['small_mlp']
     for key in ['hidden_sizes','checkpoints']:
         if not mlp[key] or mlp[key]!=sorted(set(mlp[key])) or any(type(v) is not int or v<1 for v in mlp[key]):

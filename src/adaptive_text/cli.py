@@ -14,7 +14,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Frozen text-DLM oracle allocation experiments")
     parser.add_argument("command", choices=["audit", "prepare-data", "benchmark", "collect",
                                            "score", "analyze-oracle", "run-oracle-study", "prepare-dev-extension", "run-dev-extension",
-                                           "prepare-train-factorial", "run-train-factorial", "run-factorial-epochs", "run-router-boosting", "run-router-small-mlp", *COMMANDS])
+                                           "prepare-train-factorial", "run-train-factorial", "run-factorial-epochs", "run-router-boosting", "run-router-small-mlp",
+                                           "run-router-blend", "run-router-dropout", *COMMANDS])
     parser.add_argument("--config", help="YAML configuration; paths are relative to current directory")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
@@ -27,6 +28,12 @@ def main(argv=None):
     try:
         cfg = load(args.config, args.overrides)
         args.output.mkdir(parents=True, exist_ok=True)
+        if args.command in {'run-router-blend','run-router-dropout'}:
+            from .mlp_followups import run
+            if args.source_root is None:raise ValueError('MLP followup requires completed train factorial as --source-root')
+            run(cfg,args.source_root,args.output,'blend' if args.command=='run-router-blend' else 'dropout')
+            print(f"{args.command}: completed; artifacts: {args.output}")
+            return 0
         if args.command == 'run-router-small-mlp':
             from .small_mlp import run
             if args.source_root is None:raise ValueError('Small MLP requires a completed train factorial as --source-root')

@@ -105,7 +105,7 @@ def select(cfg,data,index,output):
     atomic_json(marker,result);return result
 
 
-def evaluate(cfg,data,index,selection,output):
+def evaluate(cfg,data,index,selection,output,notes=None):
     y=boosting_data.load_evaluation(data);r=cfg['router'];results=[];contrasts=[];utility=[];stored={}
     groups={'linear':data['baselines']}
     groups.update({family:members(output,index,row['group'],row['epoch']) for family,row in selection['winners'].items()})
@@ -141,20 +141,22 @@ def evaluate(cfg,data,index,selection,output):
         'Independent matched to actual total NFE including frozen features; raw accuracy between policies at different actual NFE is not a fixed-compute contrast.',
         'Question bootstrap conditional on heads/calibration; simultaneous intervals cover the selected-width contrasts within each cohort.',
         'New dev was already used for research; official test untouched. No generation/scoring/feature extraction.']}
+    if notes is not None:report['notes']=notes
     atomic_json(output/'analysis.json',report)
     lines=['# Small MLP router study','',*report['notes'],'','| Cohort | Head | Gain pp | Change vs linear pp | Paired95% CI |','|---|---|---:|---:|---|']
     for row in results:
         c=next((v for v in contrasts if v['cohort']==row['cohort'] and v['family']==row['family']),None)
         lines.append(f"| {row['cohort']} | {row['family']} | {row['gain_pp']:.4f} | {c['difference_pp'] if c else 0} | {c['ci_pp'] if c else 'control'} |")
-    atomic_text(output/'report.md','\n'.join(lines)+'\n');plot(report,output)
+    atomic_text(output/'report.md','\n'.join(lines)+'\n');plot(report,output,include_selected=notes is not None)
 
 
-def plot(report,output):
+def plot(report,output,include_selected=False):
     os.environ.setdefault('MPLCONFIGDIR',str(Path(tempfile.gettempdir())/'adaptive-text-mpl'))
     import matplotlib
     matplotlib.use('Agg')
     from matplotlib import pyplot as plt
     fig,axes=plt.subplots(1,2,figsize=(12,4));families=[f for f in report['selection']['winners'] if f!='selected']
+    if include_selected:families=['selected',*families]
     for family in ['linear',*families]:
         row=next(v for v in report['results'] if v['cohort']=='new' and v['family']==family)
         caps=sorted({v['budget_cap'] for v in row['frontier']})
