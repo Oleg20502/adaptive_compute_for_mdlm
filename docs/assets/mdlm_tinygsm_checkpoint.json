@@ -1,0 +1,38 @@
+{
+  "verified_at": "2026-11-04",
+  "status": "public_metadata_verified_weights_not_downloaded_or_loaded",
+  "model_kind": "undistilled_mdlm",
+  "repo_id": "jdeschena/s-flm",
+  "revision": "3ec8edc326c698b4f915dbfa42f0ef5c8b8815f9",
+  "filename": "tinygsm/mdlm.ckpt",
+  "sha256": "251b4c935424622c13d75712cfefef0cae6829ad7bab6b712e009fc372bf1583",
+  "size_bytes": 2688828376,
+  "git_blob_id": "53aff545984dbf6279efbda7d21babfb5e3f22ae",
+  "download_url": "https://huggingface.co/jdeschena/s-flm/resolve/3ec8edc326c698b4f915dbfa42f0ef5c8b8815f9/tinygsm/mdlm.ckpt",
+  "metadata_source": "https://huggingface.co/api/models/jdeschena/s-flm?blobs=true",
+  "backend_repo": "https://github.com/jdeschena/s-flm",
+  "backend_commit": "30def79976ca3b1cdcb5fcbfa0165524e44001de",
+  "backend_local_patches": "must_record_at_runtime",
+  "tokenizer": "HuggingFaceTB/SmolLM-135M",
+  "tokenizer_revision": null,
+  "tokenizer_content_hash": null,
+  "tokenizer_note": "Pin and compare existing tokenizer snapshot/content during runtime audit before generation.",
+  "training_data": "TinyGSM",
+  "reported_training_steps": 250000,
+  "conditional_context_length": 512,
+  "role": "S-FLM MDLM baseline; documented teacher of IDLM-MDLM TinyGSM",
+  "loading_checks_pending": [
+    "strict_state_dict",
+    "ema",
+    "tokenizer_identity",
+    "time_conditioning_false",
+    "prefix_clamping",
+    "measured_nfe"
+  ],
+  "sources": [
+    "https://huggingface.co/jdeschena/s-flm",
+    "https://github.com/David-cripto/IDLM#conditional-tinygsm-distillation",
+    "https://github.com/jdeschena/s-flm/blob/30def79976ca3b1cdcb5fcbfa0165524e44001de/scripts/sample/tinygsm/mdlm.sh",
+    "https://github.com/jdeschena/s-flm/blob/30def79976ca3b1cdcb5fcbfa0165524e44001de/scripts/train/tinygsm/mdlm.sh"
+  ]
+}
