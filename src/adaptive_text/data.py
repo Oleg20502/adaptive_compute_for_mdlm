@@ -39,6 +39,9 @@ def local_rows(path):
 
 
 def prepare(cfg, output):
+    if cfg['data']['source'] == 'prepared':
+        from .mdlm_data import prepare_frozen
+        return prepare_frozen(cfg, output)
     output = Path(output)
     root = output / "data"
     d = cfg["data"]

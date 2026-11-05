@@ -15,11 +15,12 @@ def main(argv=None):
     parser.add_argument("command", choices=["audit", "prepare-data", "benchmark", "collect",
                                            "score", "analyze-oracle", "run-oracle-study", "prepare-dev-extension", "run-dev-extension",
                                            "prepare-train-factorial", "run-train-factorial", "run-factorial-epochs", "run-router-boosting", "run-router-small-mlp",
-                                           "run-router-blend", "run-router-dropout", *COMMANDS])
+                                           "run-router-blend", "run-router-dropout", "run-mdlm-study", *COMMANDS])
     parser.add_argument("--config", help="YAML configuration; paths are relative to current directory")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--resume", action="store_true", help="Resume/extend collection")
+    parser.add_argument('--stage', choices=['smoke', 'screen', 'oracle'], help='run-mdlm-study stage')
     parser.add_argument("--source-root", type=Path, help="Completed Phase-0 source; for trajectory/regularization/gain-study/dev-extension, a completed router study")
     parser.add_argument("--policy", type=Path, help="Frozen selected_policy.json for sample-routed")
     parser.add_argument("--input", type=Path, help="Gold-free question JSONL for sample-routed")
@@ -28,6 +29,11 @@ def main(argv=None):
     try:
         cfg = load(args.config, args.overrides)
         args.output.mkdir(parents=True, exist_ok=True)
+        if args.command == 'run-mdlm-study':
+            from .mdlm_study import run
+            result = run(cfg, args.output, args.stage, args.resume)
+            print(f"run-mdlm-study: {result['phase']}; artifacts: {args.output}")
+            return 0
         if args.command in {'run-router-blend','run-router-dropout'}:
             from .mlp_followups import run
             if args.source_root is None:raise ValueError('MLP followup requires completed train factorial as --source-root')

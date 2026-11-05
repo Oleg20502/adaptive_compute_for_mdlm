@@ -33,7 +33,12 @@ def backend_identity(cfg):
             raise ValueError("S-FLM requires backend.checkpoint and backend.upstream_root")
         b["checkpoint"] = str(Path(b["checkpoint"]).resolve())
         b["upstream_root"] = str(Path(b["upstream_root"]).resolve())
-        b["checkpoint_sha256"] = file_hash(b["checkpoint"])
+        if b.get('checkpoint_manifest'):
+            from .mdlm_checkpoint import verify_checkpoint
+            b['checkpoint_identity'] = verify_checkpoint(b)
+            b['checkpoint_sha256'] = b['checkpoint_identity']['sha256']
+        else:
+            b['checkpoint_sha256'] = file_hash(b['checkpoint'])
         b["upstream_state"] = git_state(b["upstream_root"])
         b["upstream_sources"] = {str(p.relative_to(b["upstream_root"])): file_hash(p)
                                  for p in Path(b["upstream_root"]).rglob("*.py")
@@ -49,28 +54,38 @@ def plan(cfg, output):
                 "sampling_seed": cfg["sampling"]["seed"],
                 "sources": {name: file_hash(Path(__file__).parent / name) for name in
                             ["backends.py", "attention.py", "worker.py", "collection.py", "io.py", "data.py"]}}
+    deterministic = cfg['sampling'].get('protocol', 'stochastic') == 'deterministic'
+    pools = {'deterministic': 1} if deterministic else {p: cfg['sampling'][p] for p in ['est', 'eval']}
+    if deterministic:
+        identity['protocol'] = 'deterministic'
+        for name in ['confidence.py', 'mdlm_checkpoint.py', 'mdlm_data.py', 'mdlm_checks.py']:
+            identity['sources'][name] = file_hash(Path(__file__).with_name(name))
     experiment_id = fingerprint(identity)
     path = output / "collection.json"
     if path.exists():
         manifest = read_json(path)
         if manifest["experiment_id"] != experiment_id:
             raise ValueError("Incompatible collection settings, weights or code; use a new output")
+        if deterministic and manifest.get('jobs_sha256') != fingerprint(manifest['jobs']):
+            raise ValueError('Frozen deterministic batch jobs changed')
         if cfg["data"]["questions"] < len(manifest["example_ids"]):
             raise ValueError("Cannot shrink the collected question set")
         if manifest["example_ids"] != [r["example_id"] for r in rows[:len(manifest["example_ids"])]]:
             raise ValueError("Selected question order changed")
-        if any(cfg["sampling"][pool] < manifest["rollouts"][pool] for pool in ["est", "eval"]):
+        if set(manifest['rollouts']) != set(pools):
+            raise ValueError('Incompatible collection protocol')
+        if any(pools[pool] < manifest["rollouts"][pool] for pool in pools):
             raise ValueError("Cannot reduce rollout counts in an existing run")
     else:
         manifest = {"experiment_id": experiment_id, "identity": identity, "jobs": [],
-                    "example_ids": [], "rollouts": {"est": 0, "eval": 0},
+                    "example_ids": [], "rollouts": {p: 0 for p in pools},
                     "environment": environment()}
     existing = {(p["example_id"], j["K"], j["pool"], j["rollout_id"])
                 for j in manifest["jobs"] for p in j["prompts"]}
     batch_size = cfg["generation"]["batch_size"]
     for k in cfg["generation"]["budgets"]:
-        for pool in ["est", "eval"]:
-            for rollout in range(cfg["sampling"][pool]):
+        for pool in pools:
+            for rollout in range(pools[pool]):
                 pending = [r for r in rows if (r["example_id"], k, pool, rollout) not in existing]
                 for start in range(0, len(pending), batch_size):
                     prompts = generation_view(pending[start:start + batch_size])
@@ -79,7 +94,9 @@ def plan(cfg, output):
                     job["seed"] = seed_for(cfg["sampling"]["seed"], experiment_id, job["job_id"])
                     manifest["jobs"].append(job)
     manifest["example_ids"] = [r["example_id"] for r in rows]
-    manifest["rollouts"] = {p: cfg["sampling"][p] for p in ["est", "eval"]}
+    manifest["rollouts"] = pools
+    if deterministic:
+        manifest['jobs_sha256'] = fingerprint(manifest['jobs'])
     atomic_json(path, manifest)
     atomic_json(output / "config.resolved.json", cfg)
     return manifest
@@ -148,6 +165,9 @@ def collect(cfg, output, resume=False):
             if cfg["backend"]["kind"] == "mock":
                 from .backends import MockBackend
                 backend = MockBackend(cfg["backend"], cfg["generation"])
+                if cfg['backend'].get('probe_determinism') and cfg['generation'].get('sampler') == 'confidence_argmax':
+                    from .mdlm_checks import probe
+                    atomic_json(Path(output)/'reproducibility.json', probe(backend, jobs[0]['prompts'], cfg['generation']['budgets']))
                 execute_jobs(backend, jobs, output, manifest["experiment_id"], "mock")
                 atomic_json(Path(output) / "backend.json", backend.metadata)
             else:

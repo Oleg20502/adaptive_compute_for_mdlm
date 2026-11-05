@@ -1,8 +1,8 @@
 """One locked writer, a persistent generation process and bounded CPU scorers.
 
-The generation modules are deliberately unchanged: their hashes define the
-experiment ID and RNG streams of existing collections. Scheduling never enters
-that identity. Atomic sample files are the producer/consumer handoff.
+Generation-source hashes define the experiment ID and stochastic RNG streams.
+Scheduling never enters that identity. Atomic sample files are the
+producer/consumer handoff; deterministic analysis uses its own finalizer.
 """
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -74,6 +74,9 @@ def _termination_handler():
 
 
 def run_oracle_study(cfg, output, resume=False):
+    if cfg['sampling'].get('protocol', 'stochastic') == 'deterministic':
+        from .deterministic_analysis import analyze
+        return run_collection(cfg, output, resume=resume, finalize=analyze)
     if min(cfg["sampling"][p] for p in ["est", "eval"]) < 1:
         raise ValueError("Oracle analysis requires positive est and eval pools")
     return run_collection(cfg, output, resume=resume)

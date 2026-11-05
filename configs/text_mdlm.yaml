@@ -1,0 +1,53 @@
+# MDLM Phase 0: user-run GPU stages; imports existing protected GSM8K IDs.
+backend:
+  kind: sflm
+  python: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/venv/bin/python
+  upstream_root: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/s-flm
+  upstream_commit: 30def79976ca3b1cdcb5fcbfa0165524e44001de
+  checkpoint: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/weights/mdlm-tinygsm.ckpt
+  checkpoint_manifest: docs/assets/mdlm_tinygsm_checkpoint.json
+  tokenizer: HuggingFaceTB/SmolLM-135M
+  tokenizer_revision: 1d461723eec654e65efdc40cf49301c89c0c92f4
+  attention: sdpa
+  sdpa_backend: flash_math
+data:
+  source: prepared
+  path: outputs/text_mdlm_frozen_data.json  # run-mdlm-study binds its verified per-run snapshot
+  split: dev
+  questions: 2048
+  dev_size: 2048
+  calibration_size: 512
+  train_size: 4096
+generation:
+  sampler: confidence_argmax
+  budgets: [32, 64, 128]  # oracle grid; screen always tests32/64/128/256
+  batch_size: 64
+  length: 512
+  separator: '\n'  # Literal backslash+n, exactly as in the existing backend
+  precision: upstream
+  temperature: 1.0  # unused for argmax; cannot tune in this protocol
+  p_nucleus: 1.0
+sampling:
+  protocol: deterministic
+  est: 0
+  eval: 0
+  seed: 5101  # recorded job identity; argmax does not sample tokens
+scoring:
+  executor: landlock
+  python: /home/jovyan/ovkashurin/adaptive_compute_for_mdlm/outputs/text_backend_validation/venv/bin/python
+  workers: 4
+allocation:
+  budgets: [32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120, 124, 128]
+  bootstrap: 5000
+  seed: 6101
+benchmark:
+  batch_sizes: [32, 64, 128]
+  warmup: 1
+  repeats: 3
+mdlm:
+  source_root: outputs/text_train_factorial
+  dev_root: outputs/text_dev2048_eval128
+  download_checkpoint: true  # only missing pinned file; verifies SHA before rename/load
+  smoke_questions: 32
+  screen_questions: 128
+  oracle_questions: 2048

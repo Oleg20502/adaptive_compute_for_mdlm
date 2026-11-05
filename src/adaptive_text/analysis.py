@@ -58,6 +58,9 @@ def ci(values, weights):
 
 def analyze(cfg, output, *, _locked=False):
     output = Path(output)
+    if read_json(output/'collection.json').get('identity', {}).get('protocol') == 'deterministic':
+        from .deterministic_analysis import analyze as deterministic_analyze
+        return deterministic_analyze(cfg, output, _locked=_locked)
     # The streaming orchestrator holds the same writer lock across all stages.
     with nullcontext() if _locked else exclusive(output):
         if min(read_json(output / "collection.json")["rollouts"].values()) < 1:

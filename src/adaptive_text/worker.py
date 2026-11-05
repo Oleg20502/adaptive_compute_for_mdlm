@@ -35,7 +35,13 @@ def benchmark_backend(backend, request):
                 rows.append({"batch_size": size, "K": k, "status": "oom"})
                 import torch
                 torch.cuda.empty_cache()
+    complete_sizes = [size for size in settings['batch_sizes'] if all(
+        any(r['batch_size'] == size and r['K'] == k and r['status'] == 'ok' for r in rows)
+        for k in request['generation']['budgets'])]
+    recommendation = max(complete_sizes, key=lambda size: size*len(request['generation']['budgets'])/sum(
+        r['batch_seconds'] for r in rows if r['batch_size'] == size and r['status'] == 'ok')) if complete_sizes else None
     return {"backend": backend.metadata, "measurements": rows,
+            'recommended_batch_size': recommendation, 'batch_size_changed_automatically': False,
             "note": "Warmup/model loading excluded. Batch throughput is not request latency."}
 
 
@@ -48,6 +54,11 @@ def main():
             raise RuntimeError("Loaded backend environment/config differs from the original collection")
     atomic_json(output / "backend.json", backend.metadata)
     if request["operation"] == "collect":
+        if request['backend'].get('probe_determinism') and request['generation'].get('sampler') == 'confidence_argmax':
+            from .mdlm_checks import probe
+            if request['jobs']:
+                atomic_json(output/'reproducibility.json', probe(backend, request['jobs'][0]['prompts'],
+                            request['generation']['budgets']))
         execute_jobs(backend, request["jobs"], output, request["experiment_id"], request["backend"]["kind"])
     elif request["operation"] == "benchmark":
         atomic_json(output / "benchmark.json", benchmark_backend(backend, request))

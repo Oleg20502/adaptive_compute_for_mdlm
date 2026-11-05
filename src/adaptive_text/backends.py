@@ -27,7 +27,13 @@ class MockBackend:
             answer = sum(map(int, numbers))
             group = int(fingerprint(prompt["question"])[:8], 16) % 3
             probability = [0.8, min(0.9, 0.08 + k / 160), 0.08][group]
-            value = answer if rng.random() < probability else answer + 1
+            if self.settings.get('sampler') == 'confidence_argmax':
+                if k > self.settings['length'] - len(prompt['question'].split()) - 2:
+                    raise ValueError('Confidence K exceeds masked suffix length')
+                draw = int(fingerprint([prompt['example_id'], k])[:13], 16) / 16**13
+            else:
+                draw = rng.random()
+            value = answer if draw < probability else answer + 1
             records.append({"output": f"def simple_math_problem():\n    return {value}\n",
                             "generated_token_ids": [], "prompt_token_ids": [],
                             "prompt_length": len(prompt["question"].split()),
@@ -38,6 +44,13 @@ class MockBackend:
 
 class SFLMBackend:
     def __init__(self, backend, generation):
+        pinned = None
+        if backend.get('checkpoint_manifest'):
+            from .mdlm_checkpoint import verify_checkpoint
+            pinned = verify_checkpoint(backend)  # before any pickle/model load
+        if generation.get('sampler') == 'confidence_argmax':
+            import os
+            os.environ.setdefault('CUBLAS_WORKSPACE_CONFIG', ':4096:8')
         root = Path(backend["upstream_root"]).resolve()
         state = git_state(root)
         if backend["upstream_commit"] and state["commit"] != backend["upstream_commit"]:
@@ -56,10 +69,16 @@ class SFLMBackend:
         dataloader = importlib.import_module("dataloader")
         if not torch.cuda.is_available():
             raise RuntimeError("S-FLM generation requires CUDA")
+        tokenizer_path = backend['tokenizer']
+        if backend.get('tokenizer_revision'):
+            from huggingface_hub import snapshot_download
+            tokenizer_path = snapshot_download(backend['tokenizer'], revision=backend['tokenizer_revision'],
+                allow_patterns=['tokenizer.json', 'tokenizer_config.json', 'special_tokens_map.json',
+                                'vocab.json', 'merges.txt', 'config.json'])
         overrides = ["mode=gsm8k_eval", "data=gsm8k-test", "model=small", "algo=mdlm",
                      "sampler=ancestral", "trainer.devices=1", "trainer.num_nodes=1",
                      f"model.length={generation['length']}",
-                     f"data.tokenizer_name_or_path={backend['tokenizer']}",
+                     f"data.tokenizer_name_or_path={tokenizer_path}",
                      f"eval.checkpoint_path={str(Path(backend['checkpoint']).resolve())}",
                      "eval.strict_loading=true", "eval.disable_ema=false",
                      "eval.compute_generative_perplexity=false",
@@ -75,39 +94,67 @@ class SFLMBackend:
             raise ValueError("Upstream overrides conflict with the controlled IDLM-MDLM protocol")
         if self.cfg.data.separator != generation["separator"]:
             raise ValueError(f"Separator differs from upstream: {self.cfg.data.separator!r}")
+        if (str(Path(self.cfg.eval.checkpoint_path).resolve()) != str(Path(backend['checkpoint']).resolve())
+                or self.cfg.data.tokenizer_name_or_path != tokenizer_path):
+            raise ValueError('Upstream overrides changed the verified checkpoint/tokenizer path')
+        if (self.cfg.sampler.noise_removal != 'ancestral'
+                or self.cfg.sampler.temperature != generation['temperature']
+                or self.cfg.sampler.p_nucleus != generation['p_nucleus']
+                or self.cfg.sampler.use_float64 != generation['use_float64']):
+            raise ValueError('Upstream sampler overrides conflict with the generation recipe')
+        if pinned or generation.get('sampler') == 'confidence_argmax':
+            if (self.cfg.model.length != 512 or self.cfg.algo.time_conditioning
+                    or self.cfg.algo.post_process_mode != 'log_probs'):
+                raise ValueError('Pinned MDLM/confidence requires context512, no time conditioning and log_probs')
         torch.backends.cuda.matmul.allow_tf32 = self.cfg.allow_tf32
         torch.backends.cudnn.benchmark = self.cfg.cudnn_benchmark
         if self.cfg.allow_tf32:
             torch.set_float32_matmul_precision("high")
         self.tokenizer = dataloader.get_tokenizer(self.cfg)
+        tokenizer_hash = fingerprint(self.tokenizer.backend_tokenizer.to_str()
+            if getattr(self.tokenizer, 'backend_tokenizer', None) is not None else self.tokenizer.get_vocab())
+        if pinned and tokenizer_hash != pinned['tokenizer_content_hash']:
+            raise ValueError('Processed tokenizer hash differs from pinned MDLM manifest')
         self.model = upstream._load_from_checkpoint(
             upstream.algo.MDLM, self.cfg, self.tokenizer).to("cuda")
         if self.model.ema is None:
             raise ValueError("EMA missing: expected the published Lightning evaluation checkpoint")
         self.model._eval_mode()
+        self.model.eval()
         self.model.requires_grad_(False)
         self.settings = generation
         self.torch = torch
         self.sdpa_backend = backend["sdpa_backend"]
         self.metadata = {"kind": "sflm", "upstream": state,
                          "attention_adapter": attention_metadata,
-                         "checkpoint_sha256": file_hash(backend["checkpoint"]),
+                         "checkpoint_sha256": pinned['sha256'] if pinned else file_hash(backend["checkpoint"]),
                          "torch": torch.__version__, "cuda": torch.version.cuda,
                          "gpu": torch.cuda.get_device_name(0),
                          "tokenizer_vocab": len(self.tokenizer),
-                         "tokenizer_sha256": fingerprint(
-                             self.tokenizer.backend_tokenizer.to_str()
-                             if getattr(self.tokenizer, "backend_tokenizer", None) is not None
-                             else self.tokenizer.get_vocab()),
+                         "tokenizer_sha256": tokenizer_hash,
                          "package_versions": {name: version(name) for name in
                                               ["torch", "numpy", "transformers", "tokenizers",
                                                "lightning", "torchmetrics", "hydra-core", "timm"]},
                          "special_ids": {k: getattr(self.tokenizer, k, None) for k in
                                          ["bos_token_id", "eos_token_id", "pad_token_id", "mask_token_id"]},
                          "upstream_config": OmegaConf.to_container(self.cfg, resolve=True)}
+        self.metadata['sampler'] = generation.get('sampler', 'ancestral')
+        if pinned:
+            self.metadata['pinned_checkpoint'] = pinned
+        if generation.get('sampler') == 'confidence_argmax':
+            torch.backends.cudnn.benchmark = False
+            torch.use_deterministic_algorithms(True)
+            self.metadata['confidence_recipe'] = {
+                'token_proposal': 'argmax-first-token-id', 'ranking': 'log-probability-stable-position-order',
+                'schedule': 'floor-L/K-plus-one-for-first-L%K', 'early_eos_stop': False,
+                'deterministic_algorithms': torch.are_deterministic_algorithms_enabled(),
+                'cublas_workspace_config': os.environ.get('CUBLAS_WORKSPACE_CONFIG'),
+                'source_sha256': file_hash(Path(__file__).with_name('confidence.py'))}
 
     def generate(self, prompts, k, seed):
         torch = self.torch
+        if not prompts or any(set(p) != {'question', 'example_id'} for p in prompts):
+            raise ValueError('Backend requires nonempty gold-free question/ID inputs')
         import numpy as np
         random.seed(seed)
         np.random.seed(seed % (2**32))
@@ -119,6 +166,9 @@ class SFLMBackend:
                for p in prompts]
         if any(len(p) >= self.settings["length"] for p in ids):
             raise ValueError("Prompt fills the context; no silent truncation is allowed")
+        if self.settings.get('sampler') == 'confidence_argmax' and any(
+                k > self.settings['length'] - len(p) for p in ids):
+            raise ValueError('Confidence K exceeds masked suffix length; empty steps are forbidden')
         lengths = torch.tensor([len(p) for p in ids], device="cuda")
         # Upstream _pad_prefix_batch uses zeros; projection respects lengths.
         padded = torch.zeros((len(ids), max(map(len, ids))), dtype=torch.long, device="cuda")
@@ -149,14 +199,20 @@ class SFLMBackend:
             sdpa = sdpa_kernel(kernels)
         try:
             with torch.inference_mode(), precision, sdpa:
-                samples, metadata = self.model.generate_samples(
-                    num_samples=len(ids), num_steps=k, prefix_tokens=padded, prefix_lengths=lengths)
+                if self.settings.get('sampler') == 'confidence_argmax':
+                    from .confidence import sample
+                    samples, metadata = sample(self.model, padded, lengths, self.settings['length'], k)
+                else:
+                    samples, metadata = self.model.generate_samples(
+                        num_samples=len(ids), num_steps=k, prefix_tokens=padded, prefix_lengths=lengths)
             torch.cuda.synchronize()
             elapsed = time.perf_counter() - start
         finally:
             hook.remove()
         if int(metadata["nfe"]) != count[0] or count[0] < 1:
             raise RuntimeError(f"NFE mismatch: backbone={count[0]}, sampler={metadata}")
+        if self.settings.get('sampler') == 'confidence_argmax' and count[0] != k:
+            raise RuntimeError('Confidence actual NFE differs from requested K')
         records = []
         for i, prefix in enumerate(ids):
             if samples[i, :len(prefix)].tolist() != prefix:
