@@ -66,10 +66,14 @@ def training_loss(logits,successes,trials,spec):
     """Default is the original BCE + alpha gain objective."""
     import torch
     bce_weight=spec.get('bce_weight',1.)
-    if bce_weight<0 or spec['alpha']<0 or bce_weight+spec['alpha']==0:
+    mse_weight=spec.get('utility_mse_weight',0.)
+    if bce_weight<0 or spec['alpha']<0 or mse_weight<0 or bce_weight+spec['alpha']+mse_weight==0:
         raise ValueError('Training loss requires nonnegative, nonzero weights')
-    return (bce_weight*binomial_loss(logits,successes,trials)
-            +spec['alpha']*gain_loss(torch.sigmoid(logits),successes/trials))
+    loss=(bce_weight*binomial_loss(logits,successes,trials)
+          +spec['alpha']*gain_loss(torch.sigmoid(logits),successes/trials))
+    if mse_weight:
+        loss=loss+mse_weight*((torch.sigmoid(logits)-successes/trials)**2).mean()
+    return loss
 
 
 def neural_fit(x,counts,trials,dev_x,dev_counts,dev_trials,spec,r,checkpoint_callback=None):

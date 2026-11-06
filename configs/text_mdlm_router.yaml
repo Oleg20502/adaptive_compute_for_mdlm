@@ -1,0 +1,32 @@
+# Decoder/checkpoint/scoring settings are inherited from the completed oracle.
+mdlm_router:
+  source_root: outputs/text_mdlm_oracle_k256
+  cache_root: null
+  train_questions: 4096
+  checkpoints: [10, 25, 50, 100, 200]
+  linear_bce_decays: [0.001, 0.01, 0.1]
+  linear_other_decay: 0.01
+  mlp_hidden_sizes: [16, 32]
+  mlp_dropouts: [0.1, 0.5]
+  mlp_decay: 0.1
+  other_losses: [mse, bce_gain, gain]
+  gain_alpha: 1.0
+router:
+  device: cuda
+  encoders: [dlm]
+  heads: [linear, mlp]
+  questions: 4096
+  rollouts: 1
+  train_sizes: [4096]
+  sample_sizes: [1]
+  seeds: [7101, 7102, 7103]
+  runtime_seed: 7101
+  learning_rate: 0.001
+  batch_size: 128
+  feature_batch_size: 64
+  epochs: 200
+  budgets: [33, 36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120, 124, 128]
+  primary_budgets: [48, 64, 80]
+  bootstrap: 5000
+  bootstrap_seed: 9143
+  benchmark: false

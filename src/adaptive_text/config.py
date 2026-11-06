@@ -42,6 +42,11 @@ DEFAULTS = {
     "mdlm": {"source_root": "outputs/text_train_factorial", "dev_root": "outputs/text_dev2048_eval128",
              "download_checkpoint": True, "smoke_questions": 32, "screen_questions": 128,
              "oracle_questions": 2048},
+    "mdlm_router": {"source_root": "outputs/text_mdlm_oracle_k256", "cache_root": None,
+                    "train_questions": 4096, "checkpoints": [10, 25, 50, 100, 200],
+                    "linear_bce_decays": [.001, .01, .1], "linear_other_decay": .01,
+                    "mlp_hidden_sizes": [16, 32], "mlp_dropouts": [.1, .5], "mlp_decay": .1,
+                    "other_losses": ["mse", "bce_gain", "gain"], "gain_alpha": 1.},
 }
 
 # Router-only settings are deliberately absent from generation identity.
@@ -85,6 +90,26 @@ def load(path=None, overrides=()):
 
 def validate(cfg):
     import math
+    mr=cfg['mdlm_router']
+    for key in ['checkpoints','mlp_hidden_sizes']:
+        if (not mr[key] or mr[key]!=sorted(set(mr[key]))
+                or any(type(v) is not int or v<1 for v in mr[key])):
+            raise ValueError('Invalid MDLM router '+key)
+    for key in ['linear_bce_decays','mlp_dropouts']:
+        if (not mr[key] or mr[key]!=sorted(set(mr[key]))
+                or any(type(v) not in {int,float} or not math.isfinite(v) or v<0
+                       or (key=='mlp_dropouts' and v>=1) for v in mr[key])):
+            raise ValueError('Invalid MDLM router '+key)
+    if type(mr['train_questions']) is not int or mr['train_questions']<2:
+        raise ValueError('Invalid MDLM router train_questions')
+    if (len(mr['other_losses'])!=len(set(mr['other_losses']))
+            or set(mr['other_losses'])-{'mse','bce_gain','gain'}):
+        raise ValueError('Invalid MDLM router other_losses')
+    for key in ['linear_other_decay','mlp_decay','gain_alpha']:
+        if type(mr[key]) not in {int,float} or not math.isfinite(mr[key]) or mr[key]<0:
+            raise ValueError('Invalid MDLM router '+key)
+    if mr['gain_alpha']==0 and set(mr['other_losses'])&{'bce_gain','gain'}:
+        raise ValueError('MDLM router gain_alpha must be positive')
     follow=cfg['mlp_followup']
     for key in ['dropouts','blend_weights']:
         values=follow[key]
