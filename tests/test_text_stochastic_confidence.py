@@ -95,7 +95,7 @@ def tiny_config(cfg):
 
 def test_time_plan_fits_is_balanced_and_batch_is_fixed():
     cfg=load('configs/text_mdlm_stochastic.yaml')
-    benchmark={'measurements':[{'K':k,'batch_size':64,'actual_nfe':k,'status':'ok','batch_seconds':k/10}
+    benchmark={'measurements':[{'K':k,'batch_size':64,'actual_nfe':k,'status':'ok','batch_seconds':k/4}
                                 for k in cfg['generation']['budgets']]}
     plan=plan_time(cfg,benchmark)
     assert plan['est']==plan['eval'] and plan['est']%8==0 and plan['est']<=64
@@ -194,3 +194,23 @@ def test_stochastic_source_does_not_require_current_greedy_decoder_hash(setup,mo
     # Read-only cached-head mode can still validate saved IDs/labels/provenance.
     inputs=mdlm_router_data.source_inputs(source,check_generation=False)
     assert inputs['legacy'].shape==(4,4)
+
+
+def test_three_action_oracle_has_no_K256_jobs_or_duplicate_grid(setup,monkeypatch):
+    cfg,source,unused=setup;cfg=tiny_config(cfg)
+    cfg['generation']['budgets']=[32,64,128]
+    cfg['allocation']['budgets']=[32,48,64,80,128]
+    output=unused.parent/'stochastic_k128'
+    import adaptive_text.mdlm_stochastic_analysis as analysis
+    monkeypatch.setattr(analysis,'render',lambda *a:None)
+    run(cfg,source,output)
+    for stage in ['smoke','oracle']:
+        manifest=read_json(output/stage/'collection.json')
+        assert {j['K'] for j in manifest['jobs']}=={32,64,128}
+    assert {r['K'] for r in read_json(output/'benchmark/benchmark.json')['measurements']}=={32,64,128}
+    with np.load(output/'oracle/utility_table.npz') as z:
+        assert z['est'].shape==z['eval'].shape==(8,3,2)
+    report=read_json(output/'oracle/analysis.json')
+    assert '3-action independent' in report['comparison']
+    for cohort in report['cohorts'].values():assert set(cohort['grids'])=={'k128'}
+    assert read_json(output/'main_plan.json')['outputs']==8*3*2*2

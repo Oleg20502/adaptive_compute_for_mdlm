@@ -10,7 +10,7 @@ stochastic_mdlm:
   min_rollouts: 8
 generation:
   sampler: confidence_categorical
-  budgets: [32, 64, 128, 256]
+  budgets: [32, 64, 128]
   batch_size: 64
   confidence_chunk_size: 1024
   temperature: 1.0
@@ -24,7 +24,7 @@ sampling:
 scoring:
   workers: 4
 allocation:
-  budgets: [32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120, 124, 128, 160, 192, 224, 256]
+  budgets: [32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120, 124, 128]
   bootstrap: 5000
   seed: 6101
   est_sizes: [1, 2, 4, 8, 16, 32, 48, 64]

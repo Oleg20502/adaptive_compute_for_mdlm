@@ -87,8 +87,8 @@ def run(cfg,source,output,resume=False,stage='oracle'):
     if cfg['generation']['sampler']!='confidence_categorical' or cfg['sampling']['protocol']!='stochastic':
         raise ValueError('Stochastic MDLM requires confidence_categorical / stochastic protocol')
     if cfg['sampling']['est']!=cfg['sampling']['eval']:raise ValueError('Time-planned study requires balanced est/eval upper bounds')
-    if cfg['generation']['budgets']!=[32,64,128,256] or not {48,64,80}.issubset(cfg['allocation']['budgets']):
-        raise ValueError('Study requires K32/64/128/256 and analysis caps48/64/80')
+    if cfg['generation']['budgets'] not in ([32,64,128],[32,64,128,256]) or not {48,64,80}.issubset(cfg['allocation']['budgets']):
+        raise ValueError('Study requires K32/64/128 (optionally256) and analysis caps48/64/80')
     source=Path(source).resolve();output=Path(output).resolve()
     if source==output or source in output.parents or output in source.parents:raise ValueError('Keep output separate from greedy source')
     with exclusive(output),ExitStack() as stack:

@@ -3,7 +3,8 @@
 Этот запуск собирает только dev2048 oracle experiment. Train labels и обучение
 роутера будут отдельным следующим этапом. Используются прежние protected
 GSM8K IDs, checkpoint MDLM, EMA, tokenizer, prompt, context512 и Landlock/seccomp
-scorer из завершённого `outputs/text_mdlm_oracle_k256`. Official test не читается.
+scorer из завершённого `outputs/text_mdlm_oracle_k256`. Этот source-root задаёт
+прежние splits/checkpoint и не добавляет K256 в новый запуск. Official test не читается.
 
 ## Запуск на mlspace в tmux
 
@@ -13,8 +14,8 @@ OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 PYTHONPATH=src \
 outputs/text_backend_validation/venv/bin/python -u -m adaptive_text run-mdlm-stochastic-study \
   --config configs/text_mdlm_stochastic.yaml \
   --source-root outputs/text_mdlm_oracle_k256 \
-  --output outputs/text_mdlm_stochastic_oracle --resume \
-  2>&1 | tee -a outputs/text_mdlm_stochastic_oracle.log
+  --output outputs/text_mdlm_stochastic_oracle_k128 --resume \
+  2>&1 | tee -a outputs/text_mdlm_stochastic_oracle_k128.log
 ```
 
 Новые dependencies не нужны. GPU-запуск выполняет пользователь.
@@ -57,22 +58,22 @@ Batch prefix, численная реализация sampling и проверк
 
 ## Объём и планирование 52 часов
 
-K32/64/128/256, dev2048, независимые pools est/eval. В YAML64/64 заданы как
+K32/64/128, dev2048, независимые pools est/eval. В YAML64/64 заданы как
 **верхние границы**, а не обещание уложиться с ними в52часа: categorical sampling
 дороже greedy, и его H100 throughput до запуска неизвестен.
 
 Команда последовательно выполняет:
 
 1. Проверку frozen manifest/checkpoint/tokenizer и длин всех protected splits.
-2. Smoke64 legacy questions ×4K ×est1/eval1 с параллельным scoring.
+2. Smoke64 legacy questions ×3K ×est1/eval1 с параллельным scoring.
 3. Benchmark **фиксированного batch64**: warmup1, repeats3 на каждомK.
 4. Same-job seed probe: один seed дважды, другой seed отдельно; NFE/prefix/MASK.
 5. Фиксацию `main_plan.json` до основной генерации. Выбирается наибольшее
    одинаковое S для est/eval, кратное8 и не выше64, по прогнозу времени52часа.
    Учитываются10% запас и30мин reserve. Выбор не зависит от accuracy.
-6. Основной сбор2048 ×4K ×2S outputs и анализ обеих сеток K.
+6. Основной сбор2048 ×3K ×2S outputs и анализ сетки K32/64/128.
 
-Например, S64 —1 048 576 outputs, S48 —786 432, S32 —524 288.
+Например, S64 —786 432 outputs, S48 —589 824, S32 —393 216.
 План использует `2 × ceil(2048/64) × sum(batch_seconds[K])` на единицуS.
 Batch и attention автоматически не меняются. При OOM основная генерация
 не начинается; batch можно изменить в новом output.
@@ -94,8 +95,8 @@ mean success probability по est; frozen oracle policy строится по э
 Для legacy512, new1536 и combined2048 отдельно строятся результаты:
 
 - Fixed-K accuracy с question-bootstrap CI.
-- Oracle allocation для K32/64/128 и K32/64/128/256.
-- Общий independent с четырьмя действиями, оптимизированный по est.
+- Oracle allocation только для K32/64/128.
+- Independent с тремя действиями, оптимизированный по est.
 - Gain при cap, равном **фактическому** mean NFE oracle. Если лучший independent
   не расходует весь cap, его меньшая actual cost явно сохраняется.
 - Est-size sensitivity1/2/4/8/16/32/48/64 и фактическогоS на caps48/64/80.
@@ -103,7 +104,7 @@ mean success probability по est; frozen oracle policy строится по э
 
 Oracle: SciPy LP, mean cost≤B, с предпочтением меньшей стоимости среди
 selection-optimal решений. Основные сравнения на caps48/64/80; дополнительно
-кривые32…128 шаг4 и160/192/224/256 в пределах соответствующей сетки.
+кривые32…128 с шагом4.
 5000 paired bootstrap по вопросам условно на est-selected oracle policies.
 В каждом повторе independent смесь заново сопоставляется с actual mean cost
 oracle по фиксированным est means. Это не интервалы для неизвестного true oracle и не учёт всех эффектов selection.
@@ -124,14 +125,14 @@ oracle по фиксированным est means. Это не интервалы
   размерности question×K×rollout и SHA/provenance.
 - `policies.npz`, `per_question.npz`, `bootstrap_gains.npz`,
   `bootstrap_{legacy,new,combined}.npz`.
-- `analysis.json`, `report.md`, графики в `plots/{legacy,new,combined}/{k128,k256}`.
+- `analysis.json`, `report.md`, графики в `plots/{legacy,new,combined}/k128`.
 
 Таблицу и анализ можно пересоздать из shards без загрузки модели:
 
 ```bash
 PYTHONPATH=src outputs/text_backend_validation/venv/bin/python -m adaptive_text analyze-oracle \
-  --config outputs/text_mdlm_stochastic_oracle/oracle/config.resolved.json \
-  --output outputs/text_mdlm_stochastic_oracle/oracle
+  --config outputs/text_mdlm_stochastic_oracle_k128/oracle/config.resolved.json \
+  --output outputs/text_mdlm_stochastic_oracle_k128/oracle
 ```
 
 Повторный scoring сохранённых outputs аналогично выполняется командой `score`

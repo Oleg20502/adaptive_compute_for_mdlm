@@ -53,7 +53,7 @@ def analyze(cfg,output,*,_locked=False):
             'rollouts':manifest['rollouts'],'statuses':statuses,'flags':flags,'cohorts':{},
             'uncertainty':'Paired question bootstrap conditional on est-selected oracle policies; independent mixtures rematched to each draw actual cost using frozen est means. Not a CI for true oracle headroom.',
             'oracle':'Finite-est approximation evaluated on independent eval, not a perfect-information ceiling.',
-            'comparison':'Common four-action independent is optimized on est under a cap equal to oracle actual mean NFE; its actual cost may be lower if the optimal independent has slack.',
+            'comparison':f'Common {len(costs)}-action independent is optimized on est under a cap equal to oracle actual mean NFE; its actual cost may be lower if the optimal independent has slack.',
             'inverse':'Descriptive eval envelope; NFE ratios are not measured latency speedups.',
             'analysis_sha256':file_hash(__file__),'analysis_config':cfg['allocation']}
         policies={};arrays={};bootstrap_gains={}
@@ -72,7 +72,9 @@ def analyze(cfg,output,*,_locked=False):
                 atomic_npz(bootpath,ids=ids[mask],counts=counts.astype(np.uint16))
             weights=counts/count;grids={}
             all_est=pools['est'][mask].mean(2);all_test=pools['eval'][mask].mean(2)
-            for grid,cols in [('k128',np.flatnonzero(costs<=128)),('k256',np.arange(len(costs)))]:
+            action_grids=[('k128',np.flatnonzero(costs<=128))]
+            if np.any(costs>128):action_grids.append((f'k{int(costs.max())}',np.arange(len(costs))))
+            for grid,cols in action_grids:
                 if not len(cols):continue
                 c=costs[cols];est=pools['est'][mask][:,cols].mean(2);test=pools['eval'][mask][:,cols].mean(2)
                 caps=[b for b in cfg['allocation']['budgets'] if c.min()<=b<=c.max()]
