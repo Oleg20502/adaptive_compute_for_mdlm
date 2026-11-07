@@ -13,7 +13,7 @@ from .mdlm_data import immutable_json, validate_parts
 from .router import features
 
 
-def source_inputs(source):
+def source_inputs(source, *, check_generation=True):
     source=Path(source).resolve();root=source/'oracle'
     if not read_json(source/'study.json')['complete']:
         raise ValueError('MDLM router requires a completed oracle study')
@@ -38,7 +38,7 @@ def source_inputs(source):
             raise ValueError('Oracle checkpoint/tokenizer differs from pinned MDLM')
     # New train labels must use exactly the decoder that produced old dev labels.
     for name,digest in manifest['identity']['sources'].items():
-        if file_hash(Path(__file__).with_name(name))!=digest:
+        if check_generation and file_hash(Path(__file__).with_name(name))!=digest:
             raise ValueError('Generation code differs from source oracle: '+name)
     paths=[source/'frozen_data.json',root/'collection.json',root/'utility_table.npz',root/'utility_table.json',
            root/'scoring.json',root/'backend.json',root/'config.resolved.json']

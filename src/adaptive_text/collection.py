@@ -60,6 +60,10 @@ def plan(cfg, output):
         identity['protocol'] = 'deterministic'
         for name in ['confidence.py', 'mdlm_checkpoint.py', 'mdlm_data.py', 'mdlm_checks.py']:
             identity['sources'][name] = file_hash(Path(__file__).with_name(name))
+    if cfg['generation'].get('sampler')=='confidence_categorical':
+        identity['protocol']='stochastic'
+        for name in ['stochastic_confidence.py','mdlm_checkpoint.py']:
+            identity['sources'][name]=file_hash(Path(__file__).with_name(name))
     experiment_id = fingerprint(identity)
     path = output / "collection.json"
     if path.exists():

@@ -15,7 +15,7 @@ def main(argv=None):
     parser.add_argument("command", choices=["audit", "prepare-data", "benchmark", "collect",
                                            "score", "analyze-oracle", "run-oracle-study", "prepare-dev-extension", "run-dev-extension",
                                            "prepare-train-factorial", "run-train-factorial", "run-factorial-epochs", "run-router-boosting", "run-router-small-mlp",
-                                           "run-router-blend", "run-router-dropout", "run-mdlm-study", "run-mdlm-router-study", *COMMANDS])
+                                           "run-router-blend", "run-router-dropout", "run-mdlm-study", "run-mdlm-router-study", "run-mdlm-stochastic-study", *COMMANDS])
     parser.add_argument("--config", help="YAML configuration; paths are relative to current directory")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
@@ -29,6 +29,12 @@ def main(argv=None):
     try:
         cfg = load(args.config, args.overrides)
         args.output.mkdir(parents=True, exist_ok=True)
+        if args.command=='run-mdlm-stochastic-study':
+            from .stochastic_mdlm_study import run
+            source=args.source_root or cfg['stochastic_mdlm']['source_root']
+            result=run(cfg,source,args.output,args.resume,args.stage or 'oracle')
+            print(f"run-mdlm-stochastic-study: {result['phase']}; artifacts: {args.output}")
+            return 0
         if args.command=='run-mdlm-router-study':
             from .mdlm_router_study import run
             source=args.source_root or cfg['mdlm_router']['source_root']

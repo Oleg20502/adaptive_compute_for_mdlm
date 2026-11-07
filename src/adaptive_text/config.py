@@ -20,7 +20,8 @@ DEFAULTS = {
              "split": "dev", "questions": 32},
     "generation": {"sampler": "ancestral", "budgets": [32, 64, 128], "batch_size": 8,
                    "length": 512, "precision": "upstream", "separator": "\\n",
-                   "temperature": 1.0, "p_nucleus": 1.0, "use_float64": True},
+                   "temperature": 1.0, "p_nucleus": 1.0, "use_float64": True,
+                   "confidence_chunk_size": 256},
     "sampling": {"protocol": "stochastic", "seed": 5101, "est": 1, "eval": 1},
     "pipeline": {"parallel_scoring": True, "poll_seconds": 1.0, "progress_seconds": 30.0},
     "scoring": {"executor": "mock", "runtime": "docker",
@@ -47,6 +48,9 @@ DEFAULTS = {
                     "linear_bce_decays": [.001, .01, .1], "linear_other_decay": .01,
                     "mlp_hidden_sizes": [16, 32], "mlp_dropouts": [.1, .5], "mlp_decay": .1,
                     "other_losses": ["mse", "bce_gain", "gain"], "gain_alpha": 1.},
+    "stochastic_mdlm": {"source_root": "outputs/text_mdlm_oracle_k256", "questions": 2048,
+                        "smoke_questions": 64, "target_hours": 52., "reserve_hours": .5,
+                        "safety_factor": 1.1, "rollout_multiple": 8, "min_rollouts": 8},
 }
 
 # Router-only settings are deliberately absent from generation identity.
@@ -90,6 +94,14 @@ def load(path=None, overrides=()):
 
 def validate(cfg):
     import math
+    sm=cfg['stochastic_mdlm']
+    for key in ['questions','smoke_questions','rollout_multiple','min_rollouts']:
+        if type(sm[key]) is not int or sm[key]<1:raise ValueError('Invalid stochastic_mdlm '+key)
+    for key in ['target_hours','reserve_hours','safety_factor']:
+        if type(sm[key]) not in {int,float} or not math.isfinite(sm[key]) or sm[key]<0:
+            raise ValueError('Invalid stochastic_mdlm '+key)
+    if sm['target_hours']<=sm['reserve_hours'] or sm['safety_factor']<1:
+        raise ValueError('Stochastic time budget must exceed reserve; safety factor must be >=1')
     mr=cfg['mdlm_router']
     for key in ['checkpoints','mlp_hidden_sizes']:
         if (not mr[key] or mr[key]!=sorted(set(mr[key]))
@@ -149,16 +161,20 @@ def validate(cfg):
                           ["backend", "data", "generation", "sampling", "scoring", "allocation"])
     if b["kind"] not in {"mock", "sflm"} or d["source"] not in {"mock", "local", "gsm8k", "prepared"}:
         raise ValueError("Unknown backend or data source")
-    if g['sampler'] not in {'ancestral', 'confidence_argmax'}:
+    if g['sampler'] not in {'ancestral', 'confidence_argmax', 'confidence_categorical'}:
         raise ValueError('Unknown generation.sampler')
     if s['protocol'] not in {'stochastic', 'deterministic'}:
         raise ValueError('Unknown sampling.protocol')
     if (g['sampler'] == 'confidence_argmax') != (s['protocol'] == 'deterministic'):
-        raise ValueError('confidence_argmax requires deterministic protocol; ancestral requires stochastic')
+        raise ValueError('confidence_argmax requires deterministic protocol; other samplers require stochastic')
     if s['protocol'] == 'deterministic' and (s['est'] != 0 or s['eval'] != 0):
         raise ValueError('Deterministic protocol has one named pool; est/eval must both be zero')
     if g['sampler'] == 'confidence_argmax' and (g['temperature'] != 1 or g['p_nucleus'] != 1):
         raise ValueError('Argmax confidence does not accept temperature/top-p tuning')
+    if g['sampler']=='confidence_categorical' and (g['temperature']!=1 or g['p_nucleus']!=1):
+        raise ValueError('Categorical confidence currently fixes temperature=1 and top-p=1')
+    if type(g['confidence_chunk_size']) is not int or g['confidence_chunk_size']<1:
+        raise ValueError('Invalid confidence_chunk_size')
     if type(b['probe_determinism']) is not bool:
         raise ValueError('Invalid backend.probe_determinism')
     md = cfg['mdlm']

@@ -58,6 +58,9 @@ def ci(values, weights):
 
 def analyze(cfg, output, *, _locked=False):
     output = Path(output)
+    if read_json(output/'collection.json').get('identity', {}).get('generation', {}).get('sampler')=='confidence_categorical':
+        from .mdlm_stochastic_analysis import analyze as stochastic_confidence_analyze
+        return stochastic_confidence_analyze(cfg,output,_locked=_locked)
     if read_json(output/'collection.json').get('identity', {}).get('protocol') == 'deterministic':
         from .deterministic_analysis import analyze as deterministic_analyze
         return deterministic_analyze(cfg, output, _locked=_locked)

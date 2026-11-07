@@ -40,7 +40,7 @@ def run(request):
         lengths = np.array([generation['length']-prefix_length(row['question']) for row in rows])
         if not len(lengths):
             raise ValueError('Empty frozen preflight split')
-        if np.any(lengths <= 0) or (generation['sampler'] == 'confidence_argmax' and np.any(lengths < max(generation['budgets']))):
+        if np.any(lengths <= 0) or (generation['sampler'] in {'confidence_argmax','confidence_categorical'} and np.any(lengths < max(generation['budgets']))):
             raise ValueError(f'Confidence K exceeds masked suffix length in {name}; no truncation/empty steps allowed')
         result['groups'][name] = {'questions': len(rows), 'min_suffix': int(lengths.min()),
             'median_suffix': float(np.median(lengths)), 'max_suffix': int(lengths.max()),

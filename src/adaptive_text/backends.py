@@ -23,6 +23,8 @@ class MockBackend:
         for prompt in prompts:
             if set(prompt) != {"question", "example_id"}:
                 raise ValueError("Backend received fields other than question and ID")
+            if self.settings.get('sampler')=='confidence_categorical' and k>self.settings['length']-len(prompt['question'].split())-2:
+                raise ValueError('Confidence K exceeds masked suffix length')
             numbers = re.findall(r"\d+", prompt["question"])
             answer = sum(map(int, numbers))
             group = int(fingerprint(prompt["question"])[:8], 16) % 3
@@ -48,7 +50,7 @@ class SFLMBackend:
         if backend.get('checkpoint_manifest'):
             from .mdlm_checkpoint import verify_checkpoint
             pinned = verify_checkpoint(backend)  # before any pickle/model load
-        if generation.get('sampler') == 'confidence_argmax':
+        if generation.get('sampler') in {'confidence_argmax','confidence_categorical'}:
             import os
             os.environ.setdefault('CUBLAS_WORKSPACE_CONFIG', ':4096:8')
         root = Path(backend["upstream_root"]).resolve()
@@ -102,7 +104,7 @@ class SFLMBackend:
                 or self.cfg.sampler.p_nucleus != generation['p_nucleus']
                 or self.cfg.sampler.use_float64 != generation['use_float64']):
             raise ValueError('Upstream sampler overrides conflict with the generation recipe')
-        if pinned or generation.get('sampler') == 'confidence_argmax':
+        if pinned or generation.get('sampler') in {'confidence_argmax','confidence_categorical'}:
             if (self.cfg.model.length != 512 or self.cfg.algo.time_conditioning
                     or self.cfg.algo.post_process_mode != 'log_probs'):
                 raise ValueError('Pinned MDLM/confidence requires context512, no time conditioning and log_probs')
@@ -150,6 +152,19 @@ class SFLMBackend:
                 'deterministic_algorithms': torch.are_deterministic_algorithms_enabled(),
                 'cublas_workspace_config': os.environ.get('CUBLAS_WORKSPACE_CONFIG'),
                 'source_sha256': file_hash(Path(__file__).with_name('confidence.py'))}
+        if generation.get('sampler') == 'confidence_categorical':
+            torch.backends.cudnn.benchmark=False
+            torch.use_deterministic_algorithms(True)
+            self.metadata['confidence_recipe']={
+                'token_proposal':'gumbel-max-log-p-minus-log-exponential',
+                'ranking':'unperturbed-log-probability-of-sampled-token-stable-position-order',
+                'schedule':'floor-L/K-plus-one-for-first-L%K','early_eos_stop':False,
+                'temperature':1.,'top_p':1.,'masked_positions_only':True,
+                'use_float64':generation['use_float64'],
+                'chunk_size':generation.get('confidence_chunk_size',256),
+                'deterministic_algorithms':torch.are_deterministic_algorithms_enabled(),
+                'cublas_workspace_config':os.environ.get('CUBLAS_WORKSPACE_CONFIG'),
+                'source_sha256':file_hash(Path(__file__).with_name('stochastic_confidence.py'))}
 
     def generate(self, prompts, k, seed):
         torch = self.torch
@@ -166,7 +181,7 @@ class SFLMBackend:
                for p in prompts]
         if any(len(p) >= self.settings["length"] for p in ids):
             raise ValueError("Prompt fills the context; no silent truncation is allowed")
-        if self.settings.get('sampler') == 'confidence_argmax' and any(
+        if self.settings.get('sampler') in {'confidence_argmax','confidence_categorical'} and any(
                 k > self.settings['length'] - len(p) for p in ids):
             raise ValueError('Confidence K exceeds masked suffix length; empty steps are forbidden')
         lengths = torch.tensor([len(p) for p in ids], device="cuda")
@@ -202,6 +217,11 @@ class SFLMBackend:
                 if self.settings.get('sampler') == 'confidence_argmax':
                     from .confidence import sample
                     samples, metadata = sample(self.model, padded, lengths, self.settings['length'], k)
+                elif self.settings.get('sampler') == 'confidence_categorical':
+                    from .stochastic_confidence import sample
+                    samples,metadata=sample(self.model,padded,lengths,self.settings['length'],k,
+                        chunk_size=self.settings.get('confidence_chunk_size',256),
+                        use_float64=self.settings.get('use_float64',True))
                 else:
                     samples, metadata = self.model.generate_samples(
                         num_samples=len(ids), num_steps=k, prefix_tokens=padded, prefix_lengths=lengths)
@@ -211,7 +231,7 @@ class SFLMBackend:
             hook.remove()
         if int(metadata["nfe"]) != count[0] or count[0] < 1:
             raise RuntimeError(f"NFE mismatch: backbone={count[0]}, sampler={metadata}")
-        if self.settings.get('sampler') == 'confidence_argmax' and count[0] != k:
+        if self.settings.get('sampler') in {'confidence_argmax','confidence_categorical'} and count[0] != k:
             raise RuntimeError('Confidence actual NFE differs from requested K')
         records = []
         for i, prefix in enumerate(ids):

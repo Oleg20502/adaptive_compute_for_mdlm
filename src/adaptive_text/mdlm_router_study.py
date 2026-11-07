@@ -35,7 +35,9 @@ def run(cfg,source,output,resume=False):
             fcntl.flock(handle,fcntl.LOCK_SH|fcntl.LOCK_NB)
         marker=output/'identity.json'
         if marker.exists() and not resume:raise ValueError('Router study exists; pass --resume')
-        inputs=source_inputs(source)
+        # Completed, hash-checked labels/features need no new generation. Keep
+        # head-only followups usable after adding a separate sampler backend.
+        inputs=source_inputs(source,check_generation=not (cache/'data_ready.json').exists())
         paths=[Path(__file__),Path(__file__).with_name('mdlm_router_data.py'),
                Path(__file__).with_name('mdlm_router_heads.py'),Path(__file__).with_name('mdlm_router_eval.py'),
                Path(__file__).with_name('mdlm_router_plots.py'),Path(__file__).parent/'router/models.py',

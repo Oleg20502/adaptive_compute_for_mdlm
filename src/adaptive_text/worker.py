@@ -62,6 +62,9 @@ def main():
         execute_jobs(backend, request["jobs"], output, request["experiment_id"], request["backend"]["kind"])
     elif request["operation"] == "benchmark":
         atomic_json(output / "benchmark.json", benchmark_backend(backend, request))
+    elif request['operation']=='stochastic_probe':
+        from .stochastic_confidence import probe
+        atomic_json(output/'probe.json',probe(backend,request['prompts'],request['generation']['budgets'][0],request['seed']))
     else:
         raise ValueError("Unknown worker operation")
 
