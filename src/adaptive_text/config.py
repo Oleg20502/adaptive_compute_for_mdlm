@@ -171,8 +171,9 @@ def validate(cfg):
         raise ValueError('Deterministic protocol has one named pool; est/eval must both be zero')
     if g['sampler'] == 'confidence_argmax' and (g['temperature'] != 1 or g['p_nucleus'] != 1):
         raise ValueError('Argmax confidence does not accept temperature/top-p tuning')
-    if g['sampler']=='confidence_categorical' and (g['temperature']!=1 or g['p_nucleus']!=1):
-        raise ValueError('Categorical confidence currently fixes temperature=1 and top-p=1')
+    if g['sampler']=='confidence_categorical' and (type(g['temperature']) not in {int,float}
+            or not math.isfinite(g['temperature']) or g['temperature']<=0 or g['p_nucleus']!=1):
+        raise ValueError('Categorical confidence requires positive finite temperature and top-p=1')
     if type(g['confidence_chunk_size']) is not int or g['confidence_chunk_size']<1:
         raise ValueError('Invalid confidence_chunk_size')
     if type(b['probe_determinism']) is not bool:

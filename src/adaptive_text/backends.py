@@ -77,6 +77,8 @@ class SFLMBackend:
             tokenizer_path = snapshot_download(backend['tokenizer'], revision=backend['tokenizer_revision'],
                 allow_patterns=['tokenizer.json', 'tokenizer_config.json', 'special_tokens_map.json',
                                 'vocab.json', 'merges.txt', 'config.json'])
+        # Categorical confidence applies temperature only in our proposal RNG.
+        upstream_temperature=1. if generation.get('sampler')=='confidence_categorical' else generation['temperature']
         overrides = ["mode=gsm8k_eval", "data=gsm8k-test", "model=small", "algo=mdlm",
                      "sampler=ancestral", "trainer.devices=1", "trainer.num_nodes=1",
                      f"model.length={generation['length']}",
@@ -85,7 +87,7 @@ class SFLMBackend:
                      "eval.strict_loading=true", "eval.disable_ema=false",
                      "eval.compute_generative_perplexity=false",
                      "sampler.steps_policy=full",
-                     f"sampler.temperature={generation['temperature']}",
+                     f"sampler.temperature={upstream_temperature}",
                      f"sampler.p_nucleus={generation['p_nucleus']}",
                      f"sampler.use_float64={str(generation['use_float64']).lower()}"]
         with initialize_config_dir(version_base=None, config_dir=str(root / "configs")):
@@ -100,7 +102,7 @@ class SFLMBackend:
                 or self.cfg.data.tokenizer_name_or_path != tokenizer_path):
             raise ValueError('Upstream overrides changed the verified checkpoint/tokenizer path')
         if (self.cfg.sampler.noise_removal != 'ancestral'
-                or self.cfg.sampler.temperature != generation['temperature']
+                or self.cfg.sampler.temperature != upstream_temperature
                 or self.cfg.sampler.p_nucleus != generation['p_nucleus']
                 or self.cfg.sampler.use_float64 != generation['use_float64']):
             raise ValueError('Upstream sampler overrides conflict with the generation recipe')
@@ -156,10 +158,12 @@ class SFLMBackend:
             torch.backends.cudnn.benchmark=False
             torch.use_deterministic_algorithms(True)
             self.metadata['confidence_recipe']={
-                'token_proposal':'gumbel-max-log-p-minus-log-exponential',
+                'token_proposal':'gumbel-max-log-p-minus-temperature-log-exponential',
                 'ranking':'unperturbed-log-probability-of-sampled-token-stable-position-order',
                 'schedule':'floor-L/K-plus-one-for-first-L%K','early_eos_stop':False,
-                'temperature':1.,'top_p':1.,'masked_positions_only':True,
+                'temperature':generation['temperature'],'upstream_temperature':1.,
+                'confidence_probability':'original-untempered-model-log-probability',
+                'top_p':1.,'masked_positions_only':True,
                 'use_float64':generation['use_float64'],
                 'chunk_size':generation.get('confidence_chunk_size',256),
                 'deterministic_algorithms':torch.are_deterministic_algorithms_enabled(),
@@ -221,7 +225,7 @@ class SFLMBackend:
                     from .stochastic_confidence import sample
                     samples,metadata=sample(self.model,padded,lengths,self.settings['length'],k,
                         chunk_size=self.settings.get('confidence_chunk_size',256),
-                        use_float64=self.settings.get('use_float64',True))
+                        use_float64=self.settings.get('use_float64',True),temperature=self.settings.get('temperature',1.))
                 else:
                     samples, metadata = self.model.generate_samples(
                         num_samples=len(ids), num_steps=k, prefix_tokens=padded, prefix_lengths=lengths)

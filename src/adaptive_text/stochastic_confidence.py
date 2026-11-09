@@ -1,13 +1,16 @@
-"""Irreversible confidence decoding with categorical proposals at temperature 1.
+"""Irreversible confidence decoding with temperature-scaled token proposals.
 
 Each masked position proposes a fresh token. Positions are ranked by the
 unperturbed model probability of that sampled token, not by noisy scores or
 maximum token probability. Float64 Gumbel-max uses bounded position chunks.
 """
 import torch
+import math
 
 
-def proposals(log_probs, masked, mask_id, *, chunk_size=256, use_float64=True, generator=None):
+def proposals(log_probs, masked, mask_id, *, chunk_size=256, use_float64=True, generator=None,temperature=1.):
+    if type(temperature) not in {int,float} or not math.isfinite(temperature) or temperature<=0:
+        raise ValueError('Categorical temperature must be finite and positive')
     if type(chunk_size) is not int or chunk_size<1:
         raise ValueError('Invalid categorical position chunk size')
     flat=log_probs.reshape(-1,log_probs.shape[-1])
@@ -21,6 +24,9 @@ def proposals(log_probs, masked, mask_id, *, chunk_size=256, use_float64=True, g
         scores[:,mask_id]=-torch.inf
         noise=torch.empty_like(scores).exponential_(generator=generator)
         noise.clamp_min_(torch.finfo(dtype).tiny).log_()
+        # argmax(log p + T*Gumbel) samples softmax(log p / T).
+        # Keep T=1 on the exact old numerical path and rank by original log p.
+        if temperature!=1.:noise.mul_(temperature)
         scores.sub_(noise)
         token=scores.argmax(dim=-1)
         tokens[ix]=token
@@ -30,7 +36,7 @@ def proposals(log_probs, masked, mask_id, *, chunk_size=256, use_float64=True, g
     return tokens.reshape(masked.shape),confidence.reshape(masked.shape)
 
 
-def sample(model,prefix_tokens,prefix_lengths,length,steps,*,chunk_size=256,use_float64=True,generator=None):
+def sample(model,prefix_tokens,prefix_lengths,length,steps,*,chunk_size=256,use_float64=True,generator=None,temperature=1.):
     if (type(steps) is not int or steps<1 or prefix_tokens.ndim!=2 or len(prefix_tokens)==0
             or prefix_lengths.shape!=(len(prefix_tokens),)):
         raise ValueError('Invalid categorical confidence prefix/steps')
@@ -54,7 +60,7 @@ def sample(model,prefix_tokens,prefix_lengths,length,steps,*,chunk_size=256,use_
             if log_probs.ndim!=3 or log_probs.shape[:2]!=xt.shape:
                 raise RuntimeError('Confidence denoiser output shape mismatch')
             proposal,confidence=proposals(log_probs,masked,mask,chunk_size=chunk_size,
-                                          use_float64=use_float64,generator=generator)
+                                          use_float64=use_float64,generator=generator,temperature=temperature)
             order=torch.argsort(confidence,dim=-1,descending=True,stable=True)
             quotas=base+(step<remainder).long()
             for i,count in enumerate(quotas.tolist()):

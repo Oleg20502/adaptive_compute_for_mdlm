@@ -162,8 +162,9 @@ def test_scoring_resume_and_incompatible_collection(setup,monkeypatch):
 
 
 def test_config_and_pinned_preflight():
+    assert load('configs/text_mdlm_stochastic.yaml',['generation.temperature=0.5'])['generation']['temperature']==.5
     with pytest.raises(ValueError,match='temperature'):
-        load('configs/text_mdlm_stochastic.yaml',['generation.temperature=0.5'])
+        load('configs/text_mdlm_stochastic.yaml',['generation.temperature=0'])
     with pytest.raises(ValueError,match='protocol'):
         load('configs/text_mdlm_stochastic.yaml',['sampling.protocol=deterministic'])
 

@@ -1,0 +1,34 @@
+# Per-temperature pilot; scripts/run_mdlm_temperature_scan.sh runs T0.3 and T0.5.
+stochastic_mdlm:
+  source_root: outputs/text_mdlm_oracle_k256
+  questions: 512
+  smoke_questions: 64
+  target_hours: 4.0
+  reserve_hours: 0.25
+  safety_factor: 1.10
+  rollout_multiple: 16
+  min_rollouts: 16
+generation:
+  sampler: confidence_categorical
+  budgets: [32, 64, 128]
+  batch_size: 64
+  confidence_chunk_size: 1024
+  temperature: 0.3
+  p_nucleus: 1.0
+  use_float64: true
+sampling:
+  protocol: stochastic
+  est: 16
+  eval: 16
+  seed: 8101
+scoring:
+  workers: 4
+allocation:
+  budgets: [32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120, 124, 128]
+  bootstrap: 5000
+  seed: 6101
+  est_sizes: [1, 2, 4, 8, 16]
+benchmark:
+  batch_sizes: [64]
+  warmup: 1
+  repeats: 3

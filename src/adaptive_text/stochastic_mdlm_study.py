@@ -70,7 +70,7 @@ def preparation(cfg,source,output):
     active=deepcopy(saved)
     active['stochastic_mdlm']=deepcopy(cfg['stochastic_mdlm'])
     active['stochastic_mdlm']['source_root']=str(source)
-    for key in ['sampler','budgets','batch_size','confidence_chunk_size','use_float64']:
+    for key in ['sampler','budgets','batch_size','confidence_chunk_size','use_float64','temperature']:
         active['generation'][key]=deepcopy(cfg['generation'][key])
     active['sampling']=deepcopy(cfg['sampling']);active['allocation']=deepcopy(cfg['allocation'])
     active['benchmark']=deepcopy(cfg['benchmark']);active['pipeline']=deepcopy(cfg['pipeline'])
