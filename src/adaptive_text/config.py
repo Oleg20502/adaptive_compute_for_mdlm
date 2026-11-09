@@ -93,6 +93,10 @@ def load(path=None, overrides=()):
 
 
 def validate(cfg):
+    # Historical resolved configs predate optional experiment sections (e.g.
+    # mdlm_router). Validate those against today's defaults without mutating
+    # saved settings or the generation identity used by resumable collections.
+    cfg = merge(DEFAULTS, cfg)
     import math
     sm=cfg['stochastic_mdlm']
     for key in ['questions','smoke_questions','rollout_multiple','min_rollouts']:

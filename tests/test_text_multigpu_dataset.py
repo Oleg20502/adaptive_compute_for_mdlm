@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from adaptive_text.config import load
+from adaptive_text.config import load, validate
 from adaptive_text.data import canonical
 from adaptive_text.io import atomic_json, file_hash, read_json
 from adaptive_text.mdlm_stochastic_dataset import DEFAULTS, run, finalize
@@ -23,6 +23,8 @@ def source(tmp_path):
     cfg = load(overrides=['generation.sampler=confidence_categorical','generation.batch_size=2',
         'sampling.est=2','sampling.eval=2','pipeline.poll_seconds=0.01','pipeline.progress_seconds=1'])
     cfg['data'].update(source='prepared',path=str(source/'frozen_data.json'),split='dev',questions=4)
+    # Real T1 oracle inherited its config before mdlm_router was introduced.
+    cfg.pop('mdlm_router')
     run_collection(cfg,source/'oracle',finalize=finalize)
     with np.load(source/'oracle/labels.npz') as z:
         from adaptive_text.deterministic_analysis import atomic_npz
@@ -48,6 +50,17 @@ def test_balanced_whole_jobs_and_rng_unchanged():
     assert sorted(j['job_id'] for group in groups for j in group) == sorted(j['job_id'] for j in jobs)
     loads = [sum(j['K']*len(j['prompts']) for j in g) for g in groups]
     assert max(loads)-min(loads) <= 256
+
+
+def test_historical_config_validation_is_read_only():
+    cfg = load()
+    cfg.pop('mdlm_router')
+    before = deepcopy(cfg)
+    validate(cfg)
+    assert cfg == before
+    cfg['generation']['batch_size'] = 0
+    with pytest.raises(ValueError):
+        validate(cfg)
 
 
 def test_end_to_end_resume_reuse_and_gold_free(source,tmp_path):
