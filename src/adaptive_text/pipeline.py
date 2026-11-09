@@ -40,6 +40,9 @@ def _start_generator(cfg, output, jobs, experiment_id):
 def _stop_generator(process):
     if process is None:
         return
+    if hasattr(process, "stop"):
+        process.stop()
+        return
     if process.poll() is None:
         # This process owns a dedicated session. Never signal by UID/name.
         try:
@@ -82,9 +85,11 @@ def run_oracle_study(cfg, output, resume=False):
     return run_collection(cfg, output, resume=resume)
 
 
-def run_collection(cfg, output, resume=False, finalize=None):
+def run_collection(cfg, output, resume=False, finalize=None, generator_launcher=None):
     """Shared collect/score engine; a finalizer runs under the writer lock."""
     if not cfg["pipeline"]["parallel_scoring"]:
+        if generator_launcher is not None:
+            raise ValueError("A custom generator requires parallel_scoring=true")
         collect(cfg, output, resume=resume)
         score(cfg, output)
         if finalize is None:
@@ -92,10 +97,10 @@ def run_collection(cfg, output, resume=False, finalize=None):
         with exclusive(output):
             return finalize(cfg, output, _locked=True)
     with _termination_handler():
-        return _run_streaming(cfg, output, resume, finalize)
+        return _run_streaming(cfg, output, resume, finalize, generator_launcher)
 
 
-def _run_streaming(cfg, output, resume, finalize=None):
+def _run_streaming(cfg, output, resume, finalize=None, generator_launcher=None):
     output = Path(output)
     with exclusive(output):
         if (output / "collection.json").exists() and not resume:
@@ -138,7 +143,7 @@ def _run_streaming(cfg, output, resume, finalize=None):
             # Probe isolation and scorer identity before admitting generation.
             session = ScoringSession(cfg, output, manifest)
             missing = [j for j in jobs.values() if shard_rows(output, j, manifest["experiment_id"]) is None]
-            process = _start_generator(cfg, output, missing, manifest["experiment_id"])
+            process = (generator_launcher or _start_generator)(cfg, output, missing, manifest["experiment_id"])
             executor = ThreadPoolExecutor(max_workers=cfg["scoring"]["workers"])
             state.update(phase="collecting-and-scoring", generation="running" if process else "complete",
                          scoring="running")
@@ -171,7 +176,8 @@ def _run_streaming(cfg, output, resume, finalize=None):
                     generated = {p.stem for p in (output / "samples").glob("*.jsonl")} & jobs.keys()
                     state["generation"] = "complete" if code == 0 and generation_error is None else "failed"
                     if code != 0 and generation_error is None:
-                        generation_error = RuntimeError(f"Backend worker failed ({code}); see {output / 'worker.log'}")
+                        generation_error = RuntimeError(f"Backend worker failed ({code}); see "
+                            f"{getattr(process, 'log_path', output / 'worker.log')}")
                         state["errors"].append({"stage": "generation", "message": str(generation_error)})
                     if code == 0 and generated != jobs.keys() and generation_error is None:
                         generation_error = RuntimeError("Backend exited successfully with missing sample shards")
