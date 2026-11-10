@@ -6,9 +6,17 @@ import torch
 from adaptive_text.io import atomic_json,file_hash,read_json
 from adaptive_text.deterministic_analysis import atomic_npz
 from adaptive_text.greedy_router_data import load_data
-from adaptive_text.stochastic_router_study import run
+from adaptive_text.stochastic_router_study import run,configuration
 from adaptive_text.stochastic_router_heads import objective,scores,ridge_path_general
 from test_text_stochastic_router import setup as stochastic_setup
+
+
+def test_materialized_json_keeps_scientific_notation_numeric(tmp_path):
+    s=configuration('configs/text_mdlm_greedy_router.yaml')
+    path=tmp_path/'k128.json';atomic_json(path,s)
+    result=configuration(path)
+    assert result==s
+    assert type(result['ridge_lambdas'][1]) is float
 
 
 @pytest.fixture

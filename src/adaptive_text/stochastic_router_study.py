@@ -3,6 +3,7 @@ import argparse
 from contextlib import ExitStack
 from copy import deepcopy
 import fcntl
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -32,7 +33,8 @@ def load_data(s,**kw):
 
 
 def configuration(path):
-    s=yaml.safe_load(Path(path).read_text())
+    path=Path(path)
+    s=json.loads(path.read_text()) if path.suffix=='.json' else yaml.safe_load(path.read_text())
     required={'dataset_root','feature_root','devices','device','seeds','checkpoints','learning_rate',
               'batch_size','linear_decays','mlp_hidden','mlp_dropout','mlp_decays','ridge_lambdas',
               'primary_budgets','budgets','bootstrap','bootstrap_seed'}
