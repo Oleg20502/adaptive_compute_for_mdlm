@@ -7,7 +7,7 @@ from .io import atomic_json, file_hash, read_json
 from .deterministic_analysis import atomic_npz
 from .mdlm_router_heads import diagnostics
 from .router.models import make_head, gain_loss
-from .router.direct_gain import ridge_path, relative_scores
+from .router.direct_gain import ridge_path
 
 
 def variants(s):
@@ -43,12 +43,22 @@ def scores(logits,v):
     return torch.sigmoid(logits)
 
 
+def relative(deltas):
+    d=np.asarray(deltas)
+    return np.c_[np.zeros(len(d)),np.cumsum(d,axis=1)]
+
+
 def objective(logits,y,v):
     import torch
     from torch.nn import functional as F
     if is_direct(v):
         error=logits-torch.diff(y,dim=1)
-        if v['loss']=='direct_all_pairs':error=torch.cat([error,error.sum(1,keepdim=True)],1)
+        if v['loss']=='direct_all_pairs':
+            if error.shape[1]==2:error=torch.cat([error,error.sum(1,keepdim=True)],1)
+            else:
+                p=scores(logits,v)
+                ij=torch.triu_indices(y.shape[1],y.shape[1],offset=1,device=y.device)
+                error=(p[:,ij[1]]-p[:,ij[0]])-(y[:,ij[1]]-y[:,ij[0]])
         return (error**2).mean()
     if v['loss']=='mse':return ((torch.sigmoid(logits)-y)**2).mean()
     if v['loss']=='gain':return gain_loss(torch.sigmoid(logits),y)
@@ -82,7 +92,8 @@ def fit_one(s,data,output,identity,v,seed):
         return
     x={k:torch.as_tensor(a,device=s['device']) for k,a in data['arrays'].items() if k!='new'}
     y=torch.as_tensor(data['train'],dtype=torch.float32,device=s['device'])
-    model=make_head(x['train'].shape[1],2 if is_direct(v) else 3,v['head'],v).to(s['device'])
+    outputs=data['train'].shape[1]
+    model=make_head(x['train'].shape[1],outputs-1 if is_direct(v) else outputs,v['head'],v).to(s['device'])
     opt=torch.optim.AdamW(model.parameters(),lr=s['learning_rate'],weight_decay=v['weight_decay'])
     started=time.perf_counter();history=[]
     for epoch in range(1,max(epochs)+1):
@@ -110,24 +121,43 @@ def fit_one(s,data,output,identity,v,seed):
             continue
         atomic_npz(path/'weights.npz',**weights)
         atomic_npz(path/'predictions.npz',legacy=pred['legacy'],calibration=pred['calibration'])
-        atomic_json(path/'model.json',dict(identity=identity,variant=v,seed=seed,epoch=epoch,
+        atomic_json(path/'model.json',dict(identity=identity,variant=v,seed=seed,epoch=epoch,outputs=outputs,
             parameter_count=sum(p.numel() for p in model.parameters()),
             seconds=time.perf_counter()-started,diagnostics=diag,history=list(history),
             weights_sha256=file_hash(path/'weights.npz'),predictions_sha256=file_hash(path/'predictions.npz')))
         print(f'{v["group"]} seed={seed} epoch={epoch}',flush=True)
 
 
+def ridge_path_general(x,y,lambdas):
+    if y.shape[1]==2:return ridge_path(x,y,lambdas)
+    from scipy.linalg import eigh
+    x=np.asarray(x,float);y=np.asarray(y,float);d=y.shape[1]
+    xm,ym=x.mean(0),y.mean(0);xc,yc=x-xm,y-ym
+    eigen,basis=eigh(xc.T@xc/len(x),check_finite=False);eigen=np.maximum(eigen,0)
+    rhs=basis.T@(xc.T@yc/len(x));cutoff=max(float(eigen.max()),np.finfo(float).tiny)*1e-12
+    all_pairs=np.array([[float(lo<=j<hi) for j in range(d)] for lo in range(d+1) for hi in range(lo+1,d+1)])
+    result=[]
+    for family,a in [('adjacent',np.eye(d)),('all_pairs',all_pairs)]:
+        qe,qv=eigh(a.T@a/len(a));rotated=rhs@qv
+        for lam in lambdas:
+            denominator=eigen[:,None]+lam/qe[None,:]
+            inv=np.divide(1.,denominator,out=np.zeros_like(denominator),where=denominator>cutoff if lam==0 else denominator>0)
+            coef=basis@(rotated*inv)@qv.T
+            result.append(dict(family=family,ridge_lambda=lam,coef=coef,intercept=ym-xm@coef))
+    return result
+
+
 def ridge_controls(s,data,output,identity):
-    for result in ridge_path(data['arrays']['train'],np.diff(data['train'],axis=1),s['ridge_lambdas']):
+    for result in ridge_path_general(data['arrays']['train'],np.diff(data['train'],axis=1),s['ridge_lambdas']):
         group=f'ridge_{result["family"]}_{result["ridge_lambda"]:g}'
         path=folder(output,group,0,0)
         if (path/'model.json').exists():checked(path,identity);continue
-        pred={k:relative_scores(a@result['coef']+result['intercept']) for k,a in data['arrays'].items() if k!='new'}
+        pred={k:relative(a@result['coef']+result['intercept']) for k,a in data['arrays'].items() if k!='new'}
         atomic_npz(path/'weights.npz',coef=result['coef'],intercept=result['intercept'])
         atomic_npz(path/'predictions.npz',legacy=pred['legacy'],calibration=pred['calibration'])
         atomic_json(path/'model.json',dict(identity=identity,variant=dict(head='ridge',loss=result['family'],
             group=group,weight_decay=result['ridge_lambda']),seed=0,epoch=0,
-            parameter_count=int(result['coef'].size+result['intercept'].size),
+            parameter_count=int(result['coef'].size+result['intercept'].size),outputs=data['train'].shape[1],
             diagnostics={k:diagnostics(pred[k],data[k],False) for k in ['train','legacy']},
             weights_sha256=file_hash(path/'weights.npz'),predictions_sha256=file_hash(path/'predictions.npz')))
 
@@ -136,10 +166,11 @@ def predict_checkpoint(path,x,device,identity):
     desc=checked(path,identity);v=desc['variant']
     with np.load(path/'weights.npz',allow_pickle=False) as z:
         weights={k:z[k].copy() for k in z.files}
-    if v['head']=='ridge':return relative_scores(x@weights['coef']+weights['intercept'])
+    if v['head']=='ridge':return relative(x@weights['coef']+weights['intercept'])
     import torch
     # Prediction must not advance any training RNG stream.
-    model=make_head(x.shape[1],2 if is_direct(v) else 3,v['head'],v)
+    outputs=desc.get('outputs',3)
+    model=make_head(x.shape[1],outputs-1 if is_direct(v) else outputs,v['head'],v)
     model.load_state_dict({k:torch.as_tensor(a) for k,a in weights.items()})
     model.to(device).eval()
     with torch.inference_mode():return scores(model(torch.as_tensor(x,device=device)),v).cpu().numpy()

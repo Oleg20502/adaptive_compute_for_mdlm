@@ -18,10 +18,17 @@ from .io import atomic_json, file_hash, fingerprint, read_json
 from .mdlm_data import immutable_json
 from .multigpu import GeneratorGroup
 from .pipeline import _termination_handler
-from .stochastic_router_data import load_data
+from .stochastic_router_data import load_data as stochastic_data
 from .stochastic_router_heads import variants,fit_one,ridge_controls,folder,checked
 from .router.policy import calibrate,probabilities
 from .deterministic_allocation import independent_stats
+
+
+def load_data(s,**kw):
+    if s.get('protocol')=='greedy':
+        from .greedy_router_data import load_data as greedy_data
+        return greedy_data(s,**kw)
+    return stochastic_data(s,**kw)
 
 
 def configuration(path):
@@ -29,7 +36,9 @@ def configuration(path):
     required={'dataset_root','feature_root','devices','device','seeds','checkpoints','learning_rate',
               'batch_size','linear_decays','mlp_hidden','mlp_dropout','mlp_decays','ridge_lambdas',
               'primary_budgets','budgets','bootstrap','bootstrap_seed'}
-    if set(s)!=required:raise ValueError('Unknown/missing router configuration fields')
+    if set(s)-{'protocol','grid'}!=required:raise ValueError('Unknown/missing router configuration fields')
+    if s.get('protocol','stochastic') not in ['greedy','stochastic']:raise ValueError('Unknown router protocol')
+    if s.get('protocol')=='greedy' and s.get('grid') not in ['k128','k256']:raise ValueError('Greedy grid must be k128 or k256')
     for k in ['seeds','checkpoints','mlp_hidden','devices','linear_decays','mlp_dropout','mlp_decays','ridge_lambdas','budgets','primary_budgets']:
         if not s[k] or len(set(s[k]))!=len(s[k]):raise ValueError('Empty or duplicate '+k)
     for k in ['seeds','checkpoints','mlp_hidden']:
@@ -62,6 +71,7 @@ def candidates(s):
 
 def select(s,data,output,identity):
     rows=[];costs=data['costs'];truth=data['legacy']
+    baseline_truth=data.get('baseline_legacy',truth);baseline_costs=data.get('baseline_costs',costs)
     for row in candidates(s):
         gains=[];diag=[]
         for seed in row['seeds']:
@@ -72,8 +82,8 @@ def select(s,data,output,identity):
             for cap in s['primary_budgets']:
                 q=probabilities(calibrate(cal,costs,cap,1),pred,costs)
                 actual=float(np.mean(q@costs))+1
-                _,_,mix=independent_stats(truth.mean(0),costs,np.array([actual]))
-                gains.append(float(np.mean(np.sum(q*truth,1)-truth@mix[0,0])))
+                _,_,mix=independent_stats(baseline_truth.mean(0),baseline_costs,np.array([actual]))
+                gains.append(float(np.mean(np.sum(q*truth,1)-baseline_truth@mix[0,0])))
         rows.append(dict(**row,legacy_gain_pp=100*float(np.mean(gains)),
                          legacy_pair_mse=float(np.mean(diag)),parameter_count=desc['parameter_count']))
     def ranking(r):return (-r['legacy_gain_pp'],r['epoch'],r['parameter_count'],r['group'])
@@ -84,7 +94,7 @@ def select(s,data,output,identity):
     choices={name:min(values,key=ranking) for name,values in families.items()}
     choices['selected']=min(rows,key=ranking)
     result=dict(identity=identity,choices=choices,candidates=rows,
-        rule='Mean legacy-est matched-total-NFE gain over primary budgets and all declared seeds; no eval outcomes or new-question labels enter selection.',
+        rule='Mean legacy matched-total-NFE gain over primary budgets and all declared seeds; no new-question outcomes enter selection.',
         uncertainty='Hyperparameter search on legacy512; selected policies require new1536 assessment. Official test untouched.')
     immutable_json(Path(output)/'selection.json',result)
     return result
@@ -115,6 +125,7 @@ def run(s,output,resume=False,check_only=False):
                'mdlm_router_heads.py','allocation.py','deterministic_allocation.py']}
         for name in ['models.py','policy.py','direct_gain.py']:
             code['router/'+name]=file_hash(Path(__file__).parent/'router'/name)
+        if s.get('protocol')=='greedy':code['greedy_router_data.py']=file_hash(Path(__file__).with_name('greedy_router_data.py'))
         recipe=dict(settings={k:v for k,v in s.items() if k!='devices'},sources=data['hashes'],code=code,torch=torch.__version__)
         identity=fingerprint(recipe)
         immutable_json(output/'identity.json',dict(identity=identity,recipe=recipe))
@@ -124,8 +135,8 @@ def run(s,output,resume=False,check_only=False):
         tasks=[dict(variant=v,seed=seed) for v in variants(s) for seed in s['seeds']]
         plan=dict(neural_variants=len(variants(s)),trajectories=len(tasks),checkpoints=len(s['checkpoints']),
                   neural_checkpoints=len(tasks)*len(s['checkpoints']),ridge_controls=2*len(s['ridge_lambdas']),
-                  train_questions=len(data['train']),train_S=64,selection_questions=len(data['legacy']),
-                  eval_questions=int((~data['is_legacy']).sum()),eval_S=128,devices=s['devices'])
+                  train_questions=len(data['train']),train_S=1 if s.get('protocol')=='greedy' else 64,selection_questions=len(data['legacy']),
+                  eval_questions=int((~data['is_legacy']).sum()),eval_S=1 if s.get('protocol')=='greedy' else 128,devices=s['devices'],K=data['costs'].tolist())
         atomic_json(output/'plan.json',plan);print(plan,flush=True)
         if check_only:return plan
         state=dict(complete=False,phase='training',identity=identity);atomic_json(output/'study.json',state)
@@ -161,7 +172,8 @@ def run(s,output,resume=False,check_only=False):
             state['phase']='evaluation';atomic_json(output/'study.json',state)
             from .stochastic_router_analysis import evaluate
             evaluate(s,load_data(s,evaluation=True),output,identity,selection)
-            state.update(complete=True,phase='complete',seconds=time.perf_counter()-start)
+            state.update(complete=True,phase='complete',seconds=time.perf_counter()-start,
+                         completed_trajectories=len(tasks),total_trajectories=len(tasks))
             atomic_json(output/'study.json',state)
             return state
         except BaseException as exc:
