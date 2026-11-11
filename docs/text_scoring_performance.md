@@ -95,4 +95,27 @@ peak active slots, statuses, расхождения с исходными рез
 Бенчмарк измеряет полный sandbox startup+execution на completion, но исключает
 чтение/запись scores и dispatch loop основного pipeline. Для end-to-end оценки
 смотрите `pipeline.json` и backlog. Большой поздний backlog также возможен из-за
-порядка K32→K64→K128, timeout samples и изменения нагрузки shared disk.
+смены K (multi-GPU scheduler ставит длинные K128 jobs раньше коротких K32), timeout samples и изменения нагрузки shared disk.
+
+## Измерено на CPU12, 2026-11-11
+
+384 сохранённых completion, два повтора, те же requests на каждом concurrency:
+
+| Dispatcher | Slots | Median outputs/s |
+|---|---:|---:|
+| Threads | 4 | 12.91 |
+| Threads | 8 | 16.99 |
+| Threads | 12 | 16.61 |
+
+Отдельное парное измерение8 slots на тех же384outputs: threads17.00outputs/s,
+outer ProcessPool16.33outputs/s (включая создание pool). Диспетчер threads
+занимал≈0.015CPU, поэтому GIL не является узким местом этого benchmark.
+Все результаты совпали с сохранёнными status/correct (0 расхождений).
+Смена dispatcher доступна в benchmark через `--dispatch processes`; рабочий
+pipeline оставлен на threads, каждый completion по-прежнему выполняется в
+отдельном изолированном процессе.
+
+Данные: `outputs/scoring_benchmark_cpu12`,
+`outputs/scoring_dispatch_cpu12_threads`, `outputs/scoring_dispatch_cpu12_processes`.
+На48CPU benchmark пока не выполнен: mlspace4 недоступен.32slots — исходный профиль,
+а не измеренный оптимум. Результаты CPU12 нельзя экстраполировать линейно на CPU48.
