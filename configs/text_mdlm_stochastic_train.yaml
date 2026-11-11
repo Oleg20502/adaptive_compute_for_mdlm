@@ -5,5 +5,5 @@ rollouts: 64
 dev_questions: 2048
 dev_rollouts: 128
 devices: ['0', '1', '2', '3']
-scoring_workers: 8
+scoring_workers: 32  # Four H100 / 48 CPU cores; isolated scorer processes.
 sampling_seed: 9201

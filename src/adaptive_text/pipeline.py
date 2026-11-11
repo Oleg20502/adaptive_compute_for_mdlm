@@ -18,7 +18,7 @@ import time
 from .analysis import analyze
 from .collection import collect, exclusive, plan, shard_rows
 from .io import atomic_json, file_hash
-from .scoring import ScoringSession, score
+from .scoring import ScoringSession, score, worker_count
 
 
 def _start_generator(cfg, output, jobs, experiment_id):
@@ -109,9 +109,10 @@ def _run_streaming(cfg, output, resume, finalize=None, generator_launcher=None):
         jobs = {j["job_id"]: j for j in manifest["jobs"]}
         sizes = {key: len(job["prompts"]) for key, job in jobs.items()}
         started = time.monotonic()
+        workers=worker_count(cfg)
         state = {"experiment_id": manifest["experiment_id"],
                  "started_at": datetime.now(timezone.utc).isoformat(),
-                 "settings": cfg["pipeline"], "workers": cfg["scoring"]["workers"],
+                 "settings": cfg["pipeline"], "workers": workers,
                  "orchestrator_sha256": file_hash(__file__),
                  "phase": "preparing", "generation": "pending", "scoring": "pending",
                  "total_shards": len(jobs), "total_outputs": sum(sizes.values()), "errors": []}
@@ -144,7 +145,7 @@ def _run_streaming(cfg, output, resume, finalize=None, generator_launcher=None):
             session = ScoringSession(cfg, output, manifest)
             missing = [j for j in jobs.values() if shard_rows(output, j, manifest["experiment_id"]) is None]
             process = (generator_launcher or _start_generator)(cfg, output, missing, manifest["experiment_id"])
-            executor = ThreadPoolExecutor(max_workers=cfg["scoring"]["workers"])
+            executor = ThreadPoolExecutor(max_workers=workers)
             state.update(phase="collecting-and-scoring", generation="running" if process else "complete",
                          scoring="running")
             next_progress = 0
@@ -185,7 +186,7 @@ def _run_streaming(cfg, output, resume, finalize=None, generator_launcher=None):
                         state["errors"].append({"stage": "generation", "message": str(generation_error)})
                 ready = [key for key in jobs if key in generated and key not in submitted]
                 if scoring_error is None:
-                    for key in ready[:cfg["scoring"]["workers"] - len(active)]:
+                    for key in ready[:workers - len(active)]:
                         future = executor.submit(session.process, jobs[key], stop)
                         active[future] = key
                         submitted.add(key)

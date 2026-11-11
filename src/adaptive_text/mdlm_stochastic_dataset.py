@@ -28,7 +28,7 @@ from .pipeline import run_collection
 
 DEFAULTS = dict(source_root='outputs/text_mdlm_stochastic_oracle_k128', train_questions=4096,
                 rollouts=64, dev_questions=2048, dev_rollouts=128,
-                devices=['0', '1', '2', '3'], scoring_workers=8, sampling_seed=9201)
+                devices=['0', '1', '2', '3'], scoring_workers=32, sampling_seed=9201)
 
 
 def settings(path, devices=None):

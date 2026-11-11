@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 import subprocess
 import json
+import os
+from copy import deepcopy
 
 from .collection import exclusive, shard_rows
 from .data import selected
@@ -13,6 +15,23 @@ from .io import atomic_json, atomic_jsonl, file_hash, fingerprint, read_json, re
 
 
 STATUSES = {"correct", "wrong_answer", "invalid_code", "missing_function", "timeout", "execution_error"}
+
+
+def semantic_identity(identity):
+    """Concurrency changes scheduling, not scoring semantics or confinement."""
+    result=deepcopy(identity)
+    for key in ['scorer_id','gold_hash']:result.pop(key,None)
+    if 'settings' in result:result['settings'].pop('workers',None)
+    return result
+
+
+def worker_count(cfg):
+    """Explicit scheduling override, logged separately from scorer identity."""
+    value=os.environ.get('MDLM_SCORING_WORKERS',cfg['scoring']['workers'])
+    try:count=int(value)
+    except (ValueError,TypeError):raise ValueError('MDLM_SCORING_WORKERS must be a positive integer') from None
+    if count<1 or str(count)!=str(value):raise ValueError('Scoring workers must be a positive integer')
+    return count
 
 
 def mock_score(output, gold):
@@ -138,13 +157,24 @@ class ScoringSession:
             identity = {"kind": "docker", **docker_identity(cfg)}
         else:
             identity = {"kind": "landlock", **landlock_identity(cfg)}
-        identity["gold_hash"] = fingerprint(gold)
-        # Gold can grow with question extension without invalidating old score rows.
-        scorer_id = fingerprint({k: v for k, v in identity.items() if k != "gold_hash"})
+        identity=semantic_identity(identity)
+        scorer_id=fingerprint(identity)
         metadata_path = self.output / "scoring.json"
-        if metadata_path.exists() and read_json(metadata_path)["scorer_id"] != scorer_id:
-            raise ValueError("Scorer changed; use a new output directory or explicitly archive old scores")
+        if metadata_path.exists():
+            saved=read_json(metadata_path)
+            saved_base={k:v for k,v in saved.items() if k not in {'scorer_id','gold_hash'}}
+            if fingerprint(saved_base)!=saved['scorer_id']:
+                raise ValueError('Corrupt scorer identity')
+            if semantic_identity(saved)!=identity:
+                raise ValueError("Scorer changed; use a new output directory or explicitly archive old scores")
+            # Preserve legacy IDs (which included workers) and their metadata.
+            # Existing score shards remain valid without relabeling or rescoring.
+            identity=saved_base;scorer_id=saved['scorer_id']
+        identity['gold_hash']=fingerprint(gold)
         atomic_json(metadata_path, {"scorer_id": scorer_id, **identity})
+        atomic_json(self.output/'scoring_runtime.json',dict(workers=worker_count(cfg),
+            dispatch='threads',execution='one confined process per completion' if cfg['scoring']['executor']=='landlock' else cfg['scoring']['executor'],
+            scorer_id=scorer_id))
         self.gold, self.identity, self.scorer_id = gold, identity, scorer_id
 
     def process(self, job, stop=None):
@@ -177,6 +207,6 @@ def score(cfg, output):
     with exclusive(output):
         manifest = read_json(output / "collection.json")
         session = ScoringSession(cfg, output, manifest)
-        with ThreadPoolExecutor(max_workers=cfg["scoring"]["workers"]) as executor:
+        with ThreadPoolExecutor(max_workers=worker_count(cfg)) as executor:
             list(executor.map(session.process, manifest["jobs"]))
         return read_json(output / "scoring.json")
