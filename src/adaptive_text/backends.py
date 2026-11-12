@@ -50,6 +50,13 @@ class SFLMBackend:
         if backend.get('checkpoint_manifest'):
             from .mdlm_checkpoint import verify_checkpoint
             pinned = verify_checkpoint(backend)  # before any pickle/model load
+        model_kind = 'undistilled_mdlm'
+        if pinned:
+            from .mdlm_checkpoint import manifest
+            model_kind = manifest(backend)['model_kind']
+        duo = model_kind == 'undistilled_duo'
+        if duo and generation.get('sampler', 'ancestral') != 'ancestral':
+            raise ValueError('DUO requires its upstream ancestral sampler')
         if generation.get('sampler') in {'confidence_argmax','confidence_categorical'}:
             import os
             os.environ.setdefault('CUBLAS_WORKSPACE_CONFIG', ':4096:8')
@@ -79,7 +86,7 @@ class SFLMBackend:
                                 'vocab.json', 'merges.txt', 'config.json'])
         # Categorical confidence applies temperature only in our proposal RNG.
         upstream_temperature=1. if generation.get('sampler')=='confidence_categorical' else generation['temperature']
-        overrides = ["mode=gsm8k_eval", "data=gsm8k-test", "model=small", "algo=mdlm",
+        overrides = ["mode=gsm8k_eval", "data=gsm8k-test", "model=small", "algo=duo-base" if duo else "algo=mdlm",
                      "sampler=ancestral", "trainer.devices=1", "trainer.num_nodes=1",
                      f"model.length={generation['length']}",
                      f"data.tokenizer_name_or_path={tokenizer_path}",
@@ -94,8 +101,8 @@ class SFLMBackend:
             self.cfg = compose(config_name="config", overrides=overrides + backend["overrides"])
         if (self.cfg.model.length != generation["length"] or self.cfg.eval.disable_ema
                 or not self.cfg.eval.strict_loading or self.cfg.sampler.steps_policy != "full"
-                or self.cfg.algo.name != "mdlm" or self.cfg.sampler.predictor != "ancestral"):
-            raise ValueError("Upstream overrides conflict with the controlled IDLM-MDLM protocol")
+                or self.cfg.algo.name != ("duo_base" if duo else "mdlm") or self.cfg.sampler.predictor != "ancestral"):
+            raise ValueError("Upstream overrides conflict with the controlled diffusion protocol")
         if self.cfg.data.separator != generation["separator"]:
             raise ValueError(f"Separator differs from upstream: {self.cfg.data.separator!r}")
         if (str(Path(self.cfg.eval.checkpoint_path).resolve()) != str(Path(backend['checkpoint']).resolve())
@@ -106,7 +113,12 @@ class SFLMBackend:
                 or self.cfg.sampler.p_nucleus != generation['p_nucleus']
                 or self.cfg.sampler.use_float64 != generation['use_float64']):
             raise ValueError('Upstream sampler overrides conflict with the generation recipe')
-        if pinned or generation.get('sampler') in {'confidence_argmax','confidence_categorical'}:
+        if duo:
+            if (self.cfg.model.length != 512 or not self.cfg.algo.time_conditioning
+                    or self.cfg.algo.diffusion_type != 'uniform'
+                    or self.cfg.algo.parameterization != 'mean' or not self.cfg.algo.adaLN):
+                raise ValueError('Pinned DUO requires context512, time conditioning, uniform mean diffusion and adaLN')
+        elif pinned or generation.get('sampler') in {'confidence_argmax','confidence_categorical'}:
             if (self.cfg.model.length != 512 or self.cfg.algo.time_conditioning
                     or self.cfg.algo.post_process_mode != 'log_probs'):
                 raise ValueError('Pinned MDLM/confidence requires context512, no time conditioning and log_probs')
@@ -118,9 +130,9 @@ class SFLMBackend:
         tokenizer_hash = fingerprint(self.tokenizer.backend_tokenizer.to_str()
             if getattr(self.tokenizer, 'backend_tokenizer', None) is not None else self.tokenizer.get_vocab())
         if pinned and tokenizer_hash != pinned['tokenizer_content_hash']:
-            raise ValueError('Processed tokenizer hash differs from pinned MDLM manifest')
+            raise ValueError('Processed tokenizer hash differs from pinned checkpoint manifest')
         self.model = upstream._load_from_checkpoint(
-            upstream.algo.MDLM, self.cfg, self.tokenizer).to("cuda")
+            upstream.algo.DUO_BASE if duo else upstream.algo.MDLM, self.cfg, self.tokenizer).to("cuda")
         if self.model.ema is None:
             raise ValueError("EMA missing: expected the published Lightning evaluation checkpoint")
         self.model._eval_mode()
@@ -142,6 +154,8 @@ class SFLMBackend:
                          "special_ids": {k: getattr(self.tokenizer, k, None) for k in
                                          ["bos_token_id", "eos_token_id", "pad_token_id", "mask_token_id"]},
                          "upstream_config": OmegaConf.to_container(self.cfg, resolve=True)}
+        if duo:
+            self.metadata['model_kind'] = model_kind
         self.metadata['sampler'] = generation.get('sampler', 'ancestral')
         if pinned:
             self.metadata['pinned_checkpoint'] = pinned

@@ -1,0 +1,33 @@
+{
+  "verified_at": "2026-11-13",
+  "status": "public_metadata_verified_weights_not_downloaded_or_loaded",
+  "model_kind": "undistilled_duo",
+  "repo_id": "jdeschena/s-flm",
+  "revision": "3ec8edc326c698b4f915dbfa42f0ef5c8b8815f9",
+  "filename": "tinygsm/duo.ckpt",
+  "sha256": "b068484958c5e31d95ecd2717aa65a98782749acccfd5f00cee46015d9679f8f",
+  "size_bytes": 2688796120,
+  "download_url": "https://huggingface.co/jdeschena/s-flm/resolve/3ec8edc326c698b4f915dbfa42f0ef5c8b8815f9/tinygsm/duo.ckpt",
+  "metadata_source": "https://huggingface.co/api/models/jdeschena/s-flm?blobs=true",
+  "backend_repo": "https://github.com/jdeschena/s-flm",
+  "backend_commit": "30def79976ca3b1cdcb5fcbfa0165524e44001de",
+  "backend_local_patches": "must_record_at_runtime",
+  "tokenizer": "HuggingFaceTB/SmolLM-135M",
+  "tokenizer_revision": "1d461723eec654e65efdc40cf49301c89c0c92f4",
+  "tokenizer_content_hash": "97dec1437927f184e01194f7ff7d0191d9c45dfded094f8e56e8328e4f71ed04",
+  "training_data": "TinyGSM",
+  "reported_training_steps": 250000,
+  "conditional_context_length": 512,
+  "role": "Undistilled DUO TinyGSM baseline; official ancestral sampler",
+  "loading_checks_pending": [
+    "strict_state_dict",
+    "ema",
+    "tokenizer_identity",
+    "time_conditioning_true",
+    "prefix_clamping",
+    "measured_nfe"
+  ],
+  "sources": [
+    "https://github.com/jdeschena/s-flm/blob/30def79976ca3b1cdcb5fcbfa0165524e44001de/scripts/sample/tinygsm/duo.sh"
+  ]
+}

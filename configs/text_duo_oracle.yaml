@@ -1,0 +1,20 @@
+# Official DUO ancestral sampler, no confidence heuristic or router training.
+source_config: outputs/text_mdlm_oracle_k256/oracle/config.resolved.json
+frozen_data: outputs/text_mdlm_stochastic_oracle_k128/frozen_data.json
+checkpoint_manifest: docs/assets/duo_tinygsm_checkpoint.json
+checkpoint: outputs/text_backend_validation/weights/duo-tinygsm.ckpt
+questions: 2048
+budgets: [32, 64, 128]
+est: 64
+eval: 128
+batch_size: 64
+devices: ['0', '1', '2', '3']
+scoring_workers: 32
+seed: 10201
+bootstrap: 5000
+bootstrap_seed: 6101
+smoke_questions: 32
+screen_questions: 128
+screen_rollouts: 4
+benchmark_batches: [32, 64, 128]
+download_checkpoint: true

@@ -31,15 +31,17 @@ def compare(est,test,costs,cap,weights,baseline=None):
     return point,q,p,gain_draws
 
 
-def analyze(cfg,output,*,_locked=False):
+def analyze(cfg,output,*,_locked=False,protocol="stochastic-confidence"):
     output=Path(output)
     with nullcontext() if _locked else exclusive(output):
         manifest,pools,costs,statuses,flags=utility_table(output)
-        if (manifest['identity']['generation']['sampler']!='confidence_categorical'
+        expected_sampler = {'stochastic-confidence': 'confidence_categorical', 'duo-ancestral': 'ancestral'}[protocol]
+        if (manifest['identity']['generation']['sampler']!=expected_sampler
                 or costs.tolist()!=manifest['identity']['generation']['budgets']
                 or min(manifest['rollouts'].values())<1):
             raise ValueError('Incomplete stochastic confidence table or actual NFE mismatch')
-        if flags.get('remaining_mask',0) or flags.get('prefix_changed',0):raise RuntimeError('Invalid confidence outputs')
+        if flags.get('prefix_changed',0) or (protocol=='stochastic-confidence' and flags.get('remaining_mask',0)):
+            raise RuntimeError('Invalid prefix/confidence outputs')
         ids=np.asarray(manifest['example_ids']);n=len(ids)
         cohort_ids=manifest['identity']['data_manifest']['cohort_ids']
         legacy=np.isin(ids,cohort_ids['legacy'])
@@ -48,7 +50,7 @@ def analyze(cfg,output,*,_locked=False):
         atomic_json(output/'utility_table.json',{'sha256':file_hash(output/'utility_table.npz'),
             'protocol':'stochastic','rollouts':manifest['rollouts'],'statuses':statuses,
             'experiment_id':manifest['experiment_id'],'cohort_ids':cohort_ids})
-        report={'protocol':'stochastic-confidence','backend':manifest['identity']['backend']['kind'],
+        report={'protocol':protocol,'backend':manifest['identity']['backend']['kind'],
             'experiment_id':manifest['experiment_id'],'questions':n,'K':costs.tolist(),
             'rollouts':manifest['rollouts'],'statuses':statuses,'flags':flags,'cohorts':{},
             'uncertainty':'Paired question bootstrap conditional on est-selected oracle policies; independent mixtures rematched to each draw actual cost using frozen est means. Not a CI for true oracle headroom.',
@@ -143,7 +145,7 @@ def render(report,output):
     import matplotlib
     matplotlib.use('Agg')
     from matplotlib import pyplot as plt
-    output=Path(output);lines=['# Stochastic confidence MDLM oracle','',report['oracle'],report['uncertainty'],
+    output=Path(output);lines=['# '+('DUO ancestral oracle' if report['protocol']=='duo-ancestral' else 'Stochastic confidence MDLM oracle'),'',report['oracle'],report['uncertainty'],
         report['comparison'],report['inverse'],'',f"Pools: {report['rollouts']}",'',
         '| Cohort | Grid | Questions | Mean gain pp, caps48/64/80 | 95% CI pp |',
         '|---|---|---:|---:|---|']
