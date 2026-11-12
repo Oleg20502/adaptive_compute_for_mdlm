@@ -1,0 +1,555 @@
+{
+  "jdeschena/s-flm": {
+    "api": "https://huggingface.co/api/models/jdeschena/s-flm?blobs=true",
+    "revision": "3ec8edc326c698b4f915dbfa42f0ef5c8b8815f9",
+    "last_modified": "2026-05-13T20:05:19.000Z",
+    "files": [
+      {
+        "rfilename": "tinygsm/ar.ckpt",
+        "size": 2570691908,
+        "lfs": {
+          "sha256": "e749f239e079b8fb830b53928ca0b529e6f2a527aa9032f95089c20da32acf47",
+          "size": 2570691908,
+          "pointerSize": 135
+        }
+      },
+      {
+        "rfilename": "tinygsm/candi/lr1e-3.ckpt",
+        "size": 2688839316,
+        "lfs": {
+          "sha256": "885785af5ccdc8c6b88e1bbe879ac5fcdf63ceda6405d3cdcef4f04ee58cdda1",
+          "size": 2688839316,
+          "pointerSize": 135
+        }
+      },
+      {
+        "rfilename": "tinygsm/candi/lr3e-4.ckpt",
+        "size": 2688839252,
+        "lfs": {
+          "sha256": "fe961ddb571a82d8455d34893ad21f02d7ada6090f401fbdde90e105ffa17cb9",
+          "size": 2688839252,
+          "pointerSize": 135
+        }
+      },
+      {
+        "rfilename": "tinygsm/duo.ckpt",
+        "size": 2688796120,
+        "lfs": {
+          "sha256": "b068484958c5e31d95ecd2717aa65a98782749acccfd5f00cee46015d9679f8f",
+          "size": 2688796120,
+          "pointerSize": 135
+        }
+      },
+      {
+        "rfilename": "tinygsm/flm/caps.ckpt",
+        "size": 2688798168,
+        "lfs": {
+          "sha256": "85661c1831b25ce6e5010846568d2bcc073d952c335ed1eacd26bdb854d6c86d",
+          "size": 2688798168,
+          "pointerSize": 135
+        }
+      },
+      {
+        "rfilename": "tinygsm/flm/default.ckpt",
+        "size": 2688796440,
+        "lfs": {
+          "sha256": "f308910c2485b70692964ef6865381ef02d170fd693c510c1c6c9232eddc2c57",
+          "size": 2688796440,
+          "pointerSize": 135
+        }
+      },
+      {
+        "rfilename": "tinygsm/mdlm.ckpt",
+        "size": 2688828376,
+        "lfs": {
+          "sha256": "251b4c935424622c13d75712cfefef0cae6829ad7bab6b712e009fc372bf1583",
+          "size": 2688828376,
+          "pointerSize": 135
+        }
+      },
+      {
+        "rfilename": "tinygsm/sfm/sphere_arch_truncated_adaptive_no_renorm.ckpt",
+        "size": 2610768904,
+        "lfs": {
+          "sha256": "f015e6113f02b500d4a1210bf5d6eb64fcf92d15b5660962c635041a1cd18b63",
+          "size": 2610768904,
+          "pointerSize": 135
+        }
+      },
+      {
+        "rfilename": "tinygsm/sfm/sphere_dit_truncated_adaptive_no_renorm.ckpt",
+        "size": 2689236874,
+        "lfs": {
+          "sha256": "d2988b551eb8d42573dd74a7ff0d98e749d37ed4dcd57db8bdc9fb52f704f112",
+          "size": 2689236874,
+          "pointerSize": 135
+        }
+      },
+      {
+        "rfilename": "tinygsm/sfm/sphere_dit_truncated_fixed_no_renorm.ckpt",
+        "size": 2688807320,
+        "lfs": {
+          "sha256": "5ec366ea225508ececbba5e8ebb458c6a794e223381286a4201bc503c61d2e09",
+          "size": 2688807320,
+          "pointerSize": 135
+        }
+      }
+    ]
+  },
+  "kekchpek/idlm-duo-tynigsm": {
+    "api": "https://huggingface.co/api/models/kekchpek/idlm-duo-tynigsm?blobs=true",
+    "revision": "9d20070c741c61baf81ff5caea0c7fbe2e9e8426",
+    "last_modified": "2026-06-09T10:27:07.000Z",
+    "files": [
+      {
+        "rfilename": ".gitattributes",
+        "size": 1519
+      },
+      {
+        "rfilename": "README.md",
+        "size": 4061
+      },
+      {
+        "rfilename": "added_tokens.json",
+        "size": 21
+      },
+      {
+        "rfilename": "config.json",
+        "size": 420
+      },
+      {
+        "rfilename": "config.py",
+        "size": 718
+      },
+      {
+        "rfilename": "idlm-duo-tynigsm.ckpt",
+        "size": 1343507395,
+        "lfs": {
+          "sha256": "d80b360e9362eb2f99ab4b127d1d83f39453382538aa91c0b94f5ca501c9bb01",
+          "size": 1343507395,
+          "pointerSize": 135
+        }
+      },
+      {
+        "rfilename": "merges.txt",
+        "size": 466391
+      },
+      {
+        "rfilename": "model.py",
+        "size": 18736
+      },
+      {
+        "rfilename": "model.safetensors",
+        "size": 671729188,
+        "lfs": {
+          "sha256": "ce67870c99ac7d34974dbef70eee9abc5b3342d130e10cd94fc701b0a94551e6",
+          "size": 671729188,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "special_tokens_map.json",
+        "size": 969
+      },
+      {
+        "rfilename": "tokenizer.json",
+        "size": 3522837
+      },
+      {
+        "rfilename": "tokenizer_config.json",
+        "size": 3910
+      },
+      {
+        "rfilename": "vocab.json",
+        "size": 800662
+      }
+    ]
+  },
+  "jdeschena/blockgen": {
+    "api": "https://huggingface.co/api/models/jdeschena/blockgen?blobs=true",
+    "revision": "46f962b8e0386a7d0a8a055e68a4bf9078904e9f",
+    "last_modified": "2026-06-03T22:14:55.000Z",
+    "files": [
+      {
+        "rfilename": "baselines/tinygsm/ar/config.json",
+        "size": 149
+      },
+      {
+        "rfilename": "baselines/tinygsm/ar/model.safetensors",
+        "size": 642208104,
+        "lfs": {
+          "sha256": "1b0ae2395bdfd46530810fe422a83366cf159fe2a0b5438b607b0cb61e8f1e11",
+          "size": 642208104,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "baselines/tinygsm/duo/config.json",
+        "size": 149
+      },
+      {
+        "rfilename": "baselines/tinygsm/duo/model.safetensors",
+        "size": 671727972,
+        "lfs": {
+          "sha256": "d6cfbae68fc849f93d9bb21e968459e85d0cbc25ea2e21a8e4c416da7ca3d7b4",
+          "size": 671727972,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "baselines/tinygsm/mdlm/config.json",
+        "size": 149
+      },
+      {
+        "rfilename": "baselines/tinygsm/mdlm/model.safetensors",
+        "size": 671734120,
+        "lfs": {
+          "sha256": "10e184f6c90cd5c48d3d2a70dc55301bc818ac06efcfec80c2b39edb19da067b",
+          "size": 671734120,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/16/tinygsm/0.05_0.95/absorb/config.json",
+        "size": 202
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/16/tinygsm/0.05_0.95/absorb/model.safetensors",
+        "size": 671734120,
+        "lfs": {
+          "sha256": "bba4dcec664d71172a6986667e9718c00ba582d1264fc31a689e8ecd6120f2f8",
+          "size": 671734120,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/16/tinygsm/0.05_0.95/uniform/config.json",
+        "size": 202
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/16/tinygsm/0.05_0.95/uniform/model.safetensors",
+        "size": 671727972,
+        "lfs": {
+          "sha256": "24d2c2270f2882415cfd212d2cd70004666d0c7c6806324f201e45120c879446",
+          "size": 671727972,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/16/tinygsm/0.1_0.9/absorb/config.json",
+        "size": 202
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/16/tinygsm/0.1_0.9/absorb/model.safetensors",
+        "size": 671734120,
+        "lfs": {
+          "sha256": "e8c76f749ab7d33366ef6401d9fa3671abd62a0833f0f33157ef8f2fd0318710",
+          "size": 671734120,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/16/tinygsm/0.1_0.9/uniform/config.json",
+        "size": 202
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/16/tinygsm/0.1_0.9/uniform/model.safetensors",
+        "size": 671727972,
+        "lfs": {
+          "sha256": "759b8a69238fad9cc110fafe2cec4cdf350c464c5268358c13ba678f7e2ee38a",
+          "size": 671727972,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/32/tinygsm/0.01_0.99/absorb/config.json",
+        "size": 202
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/32/tinygsm/0.01_0.99/absorb/model.safetensors",
+        "size": 671734120,
+        "lfs": {
+          "sha256": "a5b2a0746e05e13a71b3b7752ae15dbb1e2b12cdd3de6ee2558527d3ee9514e3",
+          "size": 671734120,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/32/tinygsm/0.01_0.99/uniform/config.json",
+        "size": 202
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/32/tinygsm/0.01_0.99/uniform/model.safetensors",
+        "size": 671727972,
+        "lfs": {
+          "sha256": "3e421941538857825745c97377b583fa50471dbb82713f91c85bc80f4bd0323d",
+          "size": 671727972,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/32/tinygsm/0.05_0.95/absorb/config.json",
+        "size": 202
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/32/tinygsm/0.05_0.95/absorb/model.safetensors",
+        "size": 671734120,
+        "lfs": {
+          "sha256": "a301b7819aa130f36a763eacdf025c925938fa5bad0417ce2abbbc099618aa24",
+          "size": 671734120,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/32/tinygsm/0.05_0.95/uniform/config.json",
+        "size": 202
+      },
+      {
+        "rfilename": "blockgen/multi_block_size/32/tinygsm/0.05_0.95/uniform/model.safetensors",
+        "size": 671727972,
+        "lfs": {
+          "sha256": "e6ccb91cf91820473773db4f39dba3cdb9840d9897f9d19cb2aa5715c36c8f13",
+          "size": 671727972,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "blockgen/single_block_size/16/tinygsm/absorb/config.json",
+        "size": 203
+      },
+      {
+        "rfilename": "blockgen/single_block_size/16/tinygsm/absorb/model.safetensors",
+        "size": 671734120,
+        "lfs": {
+          "sha256": "648e8e23b222fc9ab609f32125837b2d037cd136c01cc22cb8c6f68cf224b868",
+          "size": 671734120,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "blockgen/single_block_size/16/tinygsm/uniform/config.json",
+        "size": 203
+      },
+      {
+        "rfilename": "blockgen/single_block_size/16/tinygsm/uniform/model.safetensors",
+        "size": 671727972,
+        "lfs": {
+          "sha256": "df9f75b99c49de75c885d2e2151ca8b0fae949035221358ed8cc79a839c018aa",
+          "size": 671727972,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "blockgen/single_block_size/32/tinygsm/absorb/config.json",
+        "size": 203
+      },
+      {
+        "rfilename": "blockgen/single_block_size/32/tinygsm/absorb/model.safetensors",
+        "size": 671734120,
+        "lfs": {
+          "sha256": "4bf02311499d718739aeebac6032537a515ed4d9fec457f5ff3bd9b9c1258abc",
+          "size": 671734120,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "blockgen/single_block_size/32/tinygsm/uniform/config.json",
+        "size": 203
+      },
+      {
+        "rfilename": "blockgen/single_block_size/32/tinygsm/uniform/model.safetensors",
+        "size": 671727972,
+        "lfs": {
+          "sha256": "1aa7317d449bd5b24e39e0ac45d3a974487a5b04b1be0d18d04ec7834bf3812a",
+          "size": 671727972,
+          "pointerSize": 134
+        }
+      }
+    ]
+  },
+  "yresearch/MDLM-MMD-TinyGSM": {
+    "api": "https://huggingface.co/api/models/yresearch/MDLM-MMD-TinyGSM?blobs=true",
+    "revision": "2d822472911d432cc1cdc22f3ef1a74424b946e0",
+    "files": [
+      {
+        "rfilename": ".gitattributes",
+        "size": 1519
+      },
+      {
+        "rfilename": "model.ckpt",
+        "size": 671796985,
+        "lfs": {
+          "sha256": "91c52fae1046db066ee4ad7731dcddf4d578c23b45cb3573cc5c37e4fe65df15",
+          "size": 671796985,
+          "pointerSize": 134
+        }
+      }
+    ]
+  },
+  "yresearch/ELF-MMD-TinyGSM": {
+    "api": "https://huggingface.co/api/models/yresearch/ELF-MMD-TinyGSM?blobs=true",
+    "revision": "4a0cc714d67d0091f8c2c11008f2259cd016f773",
+    "files": [
+      {
+        "rfilename": ".gitattributes",
+        "size": 1519
+      },
+      {
+        "rfilename": "ELF-B/elf-mmd-ird/ckpt.pt",
+        "size": 511425605,
+        "lfs": {
+          "sha256": "38e727de371f54f1786055052f4ddcbac5a1ec3086856607b120b6f4c118323d",
+          "size": 511425605,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "ELF-B/elf-mmd-ird/eval_config.yml",
+        "size": 1246
+      },
+      {
+        "rfilename": "ELF-B/elf-mmd-ird/latent_stats.pt",
+        "size": 20797,
+        "lfs": {
+          "sha256": "bebe8318c53858aef3a331be0a188bab7a3cc5cde70a193b1dacb389684d38c0",
+          "size": 20797,
+          "pointerSize": 130
+        }
+      },
+      {
+        "rfilename": "ELF-B/elf-mmd-ird/metadata.json",
+        "size": 444
+      },
+      {
+        "rfilename": "ELF-B/elf-mmd/ckpt.pt",
+        "size": 511425605,
+        "lfs": {
+          "sha256": "b48e2d3d968105fdc6b7284a617f4e937da10b4081d08689bc5443a4bafa47e6",
+          "size": 511425605,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "ELF-B/elf-mmd/eval_config.yml",
+        "size": 1236
+      },
+      {
+        "rfilename": "ELF-B/elf-mmd/latent_stats.pt",
+        "size": 20797,
+        "lfs": {
+          "sha256": "bebe8318c53858aef3a331be0a188bab7a3cc5cde70a193b1dacb389684d38c0",
+          "size": 20797,
+          "pointerSize": 130
+        }
+      },
+      {
+        "rfilename": "ELF-B/elf-mmd/metadata.json",
+        "size": 428
+      },
+      {
+        "rfilename": "ELF-B/elf/ckpt.pt",
+        "size": 511425605,
+        "lfs": {
+          "sha256": "be45676a8d4ac9a5c0a981c64282f5b4bd19fcbcf85833fbbcb514d3a5cd6675",
+          "size": 511425605,
+          "pointerSize": 134
+        }
+      },
+      {
+        "rfilename": "ELF-B/elf/eval_config.yml",
+        "size": 1028
+      },
+      {
+        "rfilename": "ELF-B/elf/latent_stats.pt",
+        "size": 20797,
+        "lfs": {
+          "sha256": "bebe8318c53858aef3a331be0a188bab7a3cc5cde70a193b1dacb389684d38c0",
+          "size": 20797,
+          "pointerSize": 130
+        }
+      },
+      {
+        "rfilename": "ELF-B/elf/metadata.json",
+        "size": 402
+      },
+      {
+        "rfilename": "ELF-M/elf-mmd-ird/ckpt.pt",
+        "size": 1463879765,
+        "lfs": {
+          "sha256": "94bf28c26d4574f690b942c1fe6b4370af8f6a59ef9652d1e35fa85b8a6cb1fd",
+          "size": 1463879765,
+          "pointerSize": 135
+        }
+      },
+      {
+        "rfilename": "ELF-M/elf-mmd-ird/eval_config.yml",
+        "size": 1246
+      },
+      {
+        "rfilename": "ELF-M/elf-mmd-ird/latent_stats.pt",
+        "size": 20797,
+        "lfs": {
+          "sha256": "bebe8318c53858aef3a331be0a188bab7a3cc5cde70a193b1dacb389684d38c0",
+          "size": 20797,
+          "pointerSize": 130
+        }
+      },
+      {
+        "rfilename": "ELF-M/elf-mmd-ird/metadata.json",
+        "size": 445
+      },
+      {
+        "rfilename": "ELF-M/elf-mmd/ckpt.pt",
+        "size": 1463901685,
+        "lfs": {
+          "sha256": "9888e91292cb9cf302a261c155d72d00d4b690115706b387c5717c8348baabbb",
+          "size": 1463901685,
+          "pointerSize": 135
+        }
+      },
+      {
+        "rfilename": "ELF-M/elf-mmd/eval_config.yml",
+        "size": 1244
+      },
+      {
+        "rfilename": "ELF-M/elf-mmd/latent_stats.pt",
+        "size": 20797,
+        "lfs": {
+          "sha256": "bebe8318c53858aef3a331be0a188bab7a3cc5cde70a193b1dacb389684d38c0",
+          "size": 20797,
+          "pointerSize": 130
+        }
+      },
+      {
+        "rfilename": "ELF-M/elf-mmd/metadata.json",
+        "size": 405
+      },
+      {
+        "rfilename": "ELF-M/elf/ckpt.pt",
+        "size": 1463901685,
+        "lfs": {
+          "sha256": "7eda59513201e022b144fb6a672f983ede61669e0a0eeb9e9b683c2e6d4c3439",
+          "size": 1463901685,
+          "pointerSize": 135
+        }
+      },
+      {
+        "rfilename": "ELF-M/elf/eval_config.yml",
+        "size": 1028
+      },
+      {
+        "rfilename": "ELF-M/elf/latent_stats.pt",
+        "size": 20797,
+        "lfs": {
+          "sha256": "bebe8318c53858aef3a331be0a188bab7a3cc5cde70a193b1dacb389684d38c0",
+          "size": 20797,
+          "pointerSize": 130
+        }
+      },
+      {
+        "rfilename": "ELF-M/elf/metadata.json",
+        "size": 403
+      }
+    ]
+  }
+}
