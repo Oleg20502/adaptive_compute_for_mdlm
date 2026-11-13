@@ -1,0 +1,25 @@
+# DUO low-temperature oracle, four H100. Fixed counts; no time cutoff.
+source_config: outputs/text_mdlm_oracle_k256/oracle/config.resolved.json
+frozen_data: outputs/text_mdlm_stochastic_oracle_k128/frozen_data.json
+checkpoint_manifest: docs/assets/duo_tinygsm_checkpoint.json
+checkpoint: outputs/text_backend_validation/weights/duo-tinygsm.ckpt
+questions: 2048
+temperature: 0.1
+budgets: [8, 16, 32, 64]
+est: 128
+eval: 128
+batch_size: 64
+devices: ['0', '1', '2', '3']
+scoring_workers: 32
+seed: 10301
+bootstrap: 5000
+bootstrap_seed: 6101
+smoke_questions: 32
+screen_questions: 128
+screen_budgets: [8, 16, 32, 64]
+screen_rollouts: 4
+benchmark_batches: [32, 64, 128]
+scoring_benchmark_samples: 2048
+allocation_step: 2
+primary_budgets: [16, 24, 32, 48]
+download_checkpoint: true

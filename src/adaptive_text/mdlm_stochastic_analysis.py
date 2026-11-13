@@ -31,7 +31,10 @@ def compare(est,test,costs,cap,weights,baseline=None):
     return point,q,p,gain_draws
 
 
-def analyze(cfg,output,*,_locked=False,protocol="stochastic-confidence"):
+def analyze(cfg,output,*,_locked=False,protocol="stochastic-confidence",primary_budgets=None,grid_name=None):
+    primary_budgets = [48,64,80] if primary_budgets is None else list(primary_budgets)
+    if not primary_budgets:
+        raise ValueError("Oracle analysis needs primary budgets")
     output=Path(output)
     with nullcontext() if _locked else exclusive(output):
         manifest,pools,costs,statuses,flags=utility_table(output)
@@ -53,6 +56,7 @@ def analyze(cfg,output,*,_locked=False,protocol="stochastic-confidence"):
         report={'protocol':protocol,'backend':manifest['identity']['backend']['kind'],
             'experiment_id':manifest['experiment_id'],'questions':n,'K':costs.tolist(),
             'rollouts':manifest['rollouts'],'statuses':statuses,'flags':flags,'cohorts':{},
+            'primary_budgets':primary_budgets,'generation':manifest['identity']['generation'],
             'uncertainty':'Paired question bootstrap conditional on est-selected oracle policies; independent mixtures rematched to each draw actual cost using frozen est means. Not a CI for true oracle headroom.',
             'oracle':'Finite-est approximation evaluated on independent eval, not a perfect-information ceiling.',
             'comparison':f'Common {len(costs)}-action independent is optimized on est under a cap equal to oracle actual mean NFE; its actual cost may be lower if the optimal independent has slack.',
@@ -74,8 +78,8 @@ def analyze(cfg,output,*,_locked=False,protocol="stochastic-confidence"):
                 atomic_npz(bootpath,ids=ids[mask],counts=counts.astype(np.uint16))
             weights=counts/count;grids={}
             all_est=pools['est'][mask].mean(2);all_test=pools['eval'][mask].mean(2)
-            action_grids=[('k128',np.flatnonzero(costs<=128))]
-            if np.any(costs>128):action_grids.append((f'k{int(costs.max())}',np.arange(len(costs))))
+            action_grids=[(grid_name,np.arange(len(costs)))] if grid_name else [('k128',np.flatnonzero(costs<=128))]
+            if not grid_name and np.any(costs>128):action_grids.append((f'k{int(costs.max())}',np.arange(len(costs))))
             for grid,cols in action_grids:
                 if not len(cols):continue
                 c=costs[cols];est=pools['est'][mask][:,cols].mean(2);test=pools['eval'][mask][:,cols].mean(2)
@@ -100,7 +104,7 @@ def analyze(cfg,output,*,_locked=False,protocol="stochastic-confidence"):
                 for s in sizes:
                     if s>pools['est'].shape[2]:continue
                     estimate=pools['est'][mask][:,cols,:s].mean(2)
-                    for cap in [b for b in [48,64,80] if b in caps]:
+                    for cap in [b for b in primary_budgets if b in caps]:
                         point,_,_,_=compare(estimate,test,c,cap,weights,
                             (pools['est'][mask][:,:,:s].mean(2),all_test,costs))
                         sensitivity.append({'est_samples':s,**point})
@@ -122,7 +126,8 @@ def analyze(cfg,output,*,_locked=False,protocol="stochastic-confidence"):
                     if ic is not None and oc is not None:
                         inverse.append({'accuracy':float(target),'independent_compute':ic,'oracle_compute':oc,
                                         'compute_savings':1-oc/ic,'nfe_ratio':ic/oc})
-                primary=[p for p in frontier if p['budget_cap'] in [48,64,80]]
+                primary=[p for p in frontier if p['budget_cap'] in primary_budgets]
+                if not primary:raise ValueError('No primary budgets in analysis grid')
                 vals=np.mean([arrays[f'{name}_{grid}_B{p["budget_cap"]:g}_gain'] for p in primary],axis=0)
                 draws=np.mean([bootstrap_gains[f'{name}_{grid}_B{p["budget_cap"]:g}'] for p in primary],axis=0)
                 grids[grid]={'K':c.tolist(),'fixed':fixed,'frontier':frontier,'independent':independent,
@@ -146,8 +151,9 @@ def render(report,output):
     matplotlib.use('Agg')
     from matplotlib import pyplot as plt
     output=Path(output);lines=['# '+('DUO ancestral oracle' if report['protocol']=='duo-ancestral' else 'Stochastic confidence MDLM oracle'),'',report['oracle'],report['uncertainty'],
-        report['comparison'],report['inverse'],'',f"Pools: {report['rollouts']}",'',
-        '| Cohort | Grid | Questions | Mean gain pp, caps48/64/80 | 95% CI pp |',
+        report['comparison'],report['inverse'],'',f"Pools: {report['rollouts']}",
+        f"Temperature: {report.get('generation',{}).get('temperature','not recorded')}",'',
+        '| Cohort | Grid | Questions | Mean gain pp, caps '+str(report.get('primary_budgets',[48,64,80]))+' | 95% CI pp |',
         '|---|---|---:|---:|---|']
     for name,cohort in report['cohorts'].items():
         for grid,data in cohort['grids'].items():
@@ -167,7 +173,7 @@ def render(report,output):
             ax.fill_between(x,[100*p['gain_ci'][0] for p in points],[100*p['gain_ci'][1] for p in points],alpha=.2)
             ax.axhline(0,color='gray',lw=.7);ax.set(xlabel='Oracle actual mean NFE (independent cap matched)',ylabel='Eval gain (pp)');save(fig,'gain')
             fig,ax=plt.subplots(figsize=(7,4.5))
-            for cap in [48,64,80]:
+            for cap in report.get("primary_budgets",[48,64,80]):
                 rows=[p for p in data['sensitivity'] if p['budget_cap']==cap]
                 ax.plot([p['est_samples'] for p in rows],[100*p['accuracy_gain'] for p in rows],'.-',label=f'B={cap}')
             ax.set(xlabel='Est rollouts per question/K',ylabel='Eval gain (pp)');ax.legend();save(fig,'est_stability')
