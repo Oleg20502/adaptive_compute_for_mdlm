@@ -101,8 +101,8 @@ def docker_score(cfg, samples, gold, image_id):
 
 
 def landlock_identity(cfg):
-    from .sandbox_client import run
-    result, protection = run(cfg["scoring"], {}, probe=True)
+    from .scoring_runtime import run
+    result, protection = run(cfg, {}, probe=True)
     if not result["correct"]:
         raise RuntimeError("Sandbox probe failed")
     return {"protection": protection, "scorer_sha256": file_hash(scorer_path(cfg)),
@@ -112,13 +112,14 @@ def landlock_identity(cfg):
 
 
 def landlock_score(cfg, samples, gold, protection, stop=None):
-    from .sandbox_client import run
+    from .scoring_runtime import run
     results = []
+    official = scorer_path(cfg)
     for sample in samples:
         if stop is not None and stop.is_set():
             raise RuntimeError("Scoring cancelled; unfinished shard retained for resume")
-        result, actual = run(cfg["scoring"], {"output": sample["output"],
-                            "gold_answer": gold[sample["example_id"]]}, scorer_path(cfg))
+        result, actual = run(cfg, {"output": sample["output"],
+                            "gold_answer": gold[sample["example_id"]]}, official)
         if actual != protection:
             raise RuntimeError("Sandbox protection differs from the audit")
         results.append(result)
@@ -172,7 +173,14 @@ class ScoringSession:
             identity=saved_base;scorer_id=saved['scorer_id']
         identity['gold_hash']=fingerprint(gold)
         atomic_json(metadata_path, {"scorer_id": scorer_id, **identity})
+        local_runtime = None
+        if cfg['scoring']['executor'] == 'landlock':
+            from .scoring_runtime import enabled, get
+            if enabled():
+                runtime = get(cfg['scoring'], scorer_path(cfg))
+                local_runtime = runtime.metadata
         atomic_json(self.output/'scoring_runtime.json',dict(workers=worker_count(cfg),
+            local_runtime=local_runtime,
             dispatch='threads',execution='one confined process per completion' if cfg['scoring']['executor']=='landlock' else cfg['scoring']['executor'],
             scorer_id=scorer_id))
         self.gold, self.identity, self.scorer_id = gold, identity, scorer_id

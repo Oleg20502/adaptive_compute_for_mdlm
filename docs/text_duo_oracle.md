@@ -78,3 +78,66 @@ bash scripts/run_duo_oracle.sh outputs/text_duo_oracle --analyze-only
 устойчивость к числу est. Обратные кривые описательные; NFE ratio не является
 измеренным ускорением latency. Bootstrap условен на est-selected policies.
 Router и train-генерации в этот запуск не входят.
+
+## Локальный runtime scorer (фикс NFS startup)
+
+`scripts/run_duo_oracle.sh` по умолчанию включает
+`MDLM_SCORING_LOCAL_RUNTIME=1`. Исходная среда и shared storage не меняются.
+Перед первым ответом создаётся закрытый node-local cache в
+`/tmp/adaptive-text-scorer-<uid>/`: тот же Python, stdlib, NumPy, необходимые
+динамические библиотеки и неизменённые файлы scorer/изоляции. Файлы копируются
+с SHA-256 проверкой; повторное использование cache тоже проверяется. Ошибка
+проверки останавливает скоринг, без перехода на незащищённое исполнение.
+`MDLM_SCORING_RUNTIME_DIR` позволяет указать другой **локальный** cache directory
+(приватный, принадлежащий пользователю, mode0700, не symlink).
+
+Каждый ответ по-прежнему исполняется отдельным процессом с теми же
+Landlock/seccomp, memory limit, watchdog и timeout. Локальный Python стартует
+с `-S`, без обработки посторонних editable installs/site hooks; единственная
+сторонняя зависимость официального scorer — та же NumPy. Никакие поколения,
+gold или scores в runtime cache не записываются. Manifest с hashes и версии
+сохраняются в cache; путь и его hash — в `oracle/scoring_runtime.json`.
+
+Scorer identity сохраняется: проверяемые файлы политики, официальный scorer и
+настройки оценки не меняются. При продолжении готовые shards проверяются и
+пропускаются. `MDLM_SCORING_LOCAL_RUNTIME=0` отключает локальную копию. Этот же
+переключатель работает для остальных Landlock text pipelines.
+
+Чтобы применить фикс к уже работающему запуску, остановить его **одним Ctrl+C**
+в исходном tmux pane и дождаться возвращения shell prompt. Затем:
+
+```bash
+bash scripts/run_duo_oracle.sh
+```
+
+Запуск с `--resume` продолжит только незавершённый scoring. Когда все генерации
+уже сохранены, модель не загружается и GPU workers не запускаются. Незавершённый
+score-shard пересчитывается целиком (до64 ответов на активный shard), завершённые
+shards сохраняются. Пока старый процесс работает, второй запуск с тем же output
+отклоняется writer lock; обходить эту блокировку нельзя.
+
+CPU benchmark на **завершённом** output (отдельная папка результатов):
+
+```bash
+MDLM_SCORING_LOCAL_RUNTIME=1 PYTHONPATH=src \
+  outputs/text_backend_validation/venv/bin/python -m adaptive_text.scoring_benchmark \
+  --source outputs/text_duo_oracle/oracle \
+  --output outputs/text_duo_scoring_local_benchmark \
+  --workers 8,16,32 --samples 384 --repeats 2
+```
+
+Предварительный диагностический замер на64 сохранённых ответах параллельно
+активному NFS скорингу: локальный runtime дал45/87 ответов в секунду при8/16
+workers вместо3.6/5.6 для NFS runtime. Это замер sandbox execution, а не полного
+pipeline: чтение shards, запись scores, общая нагрузка NFS и анализ также
+влияют на wall time.
+
+Проверка финального фикса (2026-11-13): 16 реальных DUO shards, 1024 ответа,
+пересчитаны в отдельном output. Все16 файлов совпали с исходными **побайтово**;
+сохранился legacy scorer ID и проверен пропуск завершённых shards. Полный
+`ScoringSession.process`, включая NFS read/write, дал **38 ответов/с при16
+workers**, параллельно исходному32-worker скорингу (~17 ответов/с). Это не
+измерение производительности после остановки исходного процесса и не гарантия
+такого же throughput для всех оставшихся вопросов. При проверке не изменялся
+исходный output и не останавливался его процесс. CPU/Linux tests включают
+confinement self-test, scorer fixtures, timeout, cache corruption и resume.
