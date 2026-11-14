@@ -1,0 +1,7 @@
+# New train only. Existing oracle dev est256/eval128 is reused unchanged.
+source_root: outputs/text_duo_t01_oracle
+train_questions: 4096
+rollouts: 128
+devices: ['0', '1', '2', '3']
+scoring_workers: 32
+sampling_seed: 10401
