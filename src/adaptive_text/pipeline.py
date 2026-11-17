@@ -85,10 +85,10 @@ def run_oracle_study(cfg, output, resume=False):
     return run_collection(cfg, output, resume=resume)
 
 
-def run_collection(cfg, output, resume=False, finalize=None, generator_launcher=None):
+def run_collection(cfg, output, resume=False, finalize=None, generator_launcher=None, collection_planner=None):
     """Shared collect/score engine; a finalizer runs under the writer lock."""
     if not cfg["pipeline"]["parallel_scoring"]:
-        if generator_launcher is not None:
+        if generator_launcher is not None or collection_planner is not None:
             raise ValueError("A custom generator requires parallel_scoring=true")
         collect(cfg, output, resume=resume)
         score(cfg, output)
@@ -97,15 +97,15 @@ def run_collection(cfg, output, resume=False, finalize=None, generator_launcher=
         with exclusive(output):
             return finalize(cfg, output, _locked=True)
     with _termination_handler():
-        return _run_streaming(cfg, output, resume, finalize, generator_launcher)
+        return _run_streaming(cfg, output, resume, finalize, generator_launcher, collection_planner)
 
 
-def _run_streaming(cfg, output, resume, finalize=None, generator_launcher=None):
+def _run_streaming(cfg, output, resume, finalize=None, generator_launcher=None, collection_planner=None):
     output = Path(output)
     with exclusive(output):
         if (output / "collection.json").exists() and not resume:
             raise ValueError("Collection exists; pass --resume or choose a new output")
-        manifest = plan(cfg, output)
+        manifest = (collection_planner or plan)(cfg, output)
         jobs = {j["job_id"]: j for j in manifest["jobs"]}
         sizes = {key: len(job["prompts"]) for key, job in jobs.items()}
         started = time.monotonic()

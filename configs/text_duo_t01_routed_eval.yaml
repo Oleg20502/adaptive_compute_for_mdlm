@@ -1,0 +1,12 @@
+source_root: outputs/text_duo_t01_router
+dataset_root: outputs/text_duo_t01_train4096_s128
+devices: ['0', '1', '2', '3']
+budgets: [20, 24, 28]
+rollouts: 128
+neural_seed: 7101
+sampling_seed: 11301
+assignment_seed: 11302
+batch_size: 64
+scoring_workers: 32
+bootstrap: 5000
+bootstrap_seed: 11343
