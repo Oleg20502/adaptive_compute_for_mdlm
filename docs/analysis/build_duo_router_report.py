@@ -22,7 +22,8 @@ import matplotlib
 matplotlib.use('Agg')
 from matplotlib import pyplot as plt
 
-COLORS={'independent':'#555555','oracle':'#2378b5','router':'#d97816'}
+COLORS={'independent':'#555555','oracle':'#2378b5','router':'#d97816','proxy':'#29945b'}
+STYLES={'independent':'-','oracle':'--','router':'-','proxy':'-.'}
 
 
 def build(root,proxy,dataset,asset,grid,cohort):
@@ -44,7 +45,7 @@ def build(root,proxy,dataset,asset,grid,cohort):
     with np.load(root/f'bootstrap_{cohort}.npz',allow_pickle=False) as z:
         np.testing.assert_array_equal(z['ids'],a['ids'][mask]);w=z['counts']/n
     points=sorted([p for p in report['cohorts'][cohort]['points'] if p['grid']==grid],key=lambda p:p['mean_nfe'])
-    curves={'router':[],'independent':[],'oracle':[]}
+    curves={'router':[],'independent':[],'oracle':[],'proxy':[]}
     for point in points:
         m=a['streams'].tolist().index(point['stream'])
         ya=a['reward'][m,mask].mean(1);yb=b['reward'][m,mask].mean(1)
@@ -62,13 +63,18 @@ def build(root,proxy,dataset,asset,grid,cohort):
         curves['oracle'].append(dict(mean_nfe=p['mean_nfe'],accuracy_pct=100*p['accuracy'],
             gain_pp=100*(p['accuracy']-p['independent_accuracy']),
             relative_accuracy_gain_pct=100*(p['accuracy']/p['independent_accuracy']-1)))
+    choice=reference['choices']['selected']
+    uid=choice['group']+f"_e{choice['epoch']}"
+    for p in reference['cohorts'][cohort]['routers'][uid]['frontier']:
+        curves['proxy'].append(dict(mean_nfe=p['mean_nfe'],accuracy_pct=100*p['accuracy'],gain_pp=p['gain_pp'],
+            relative_accuracy_gain_pct=100*(p['accuracy']/p['independent_accuracy']-1)))
     costs=np.asarray(GRIDS[grid],float);caps=np.arange(costs.min(),costs.max()+1)
     _,_,mix=independent_stats(est[legacy].mean(0),costs,caps)
     table_ind=dict(cost=mix[0]@costs,accuracy=mix[0]@truth[mask].mean(0))
     out=root/'plots/final_series'/grid/cohort;out.mkdir(parents=True,exist_ok=True)
     dest=asset/grid/cohort;dest.mkdir(parents=True,exist_ok=True)
     title=f'DUO T=0.1, K={"/".join(map(str,GRIDS[grid]))} — {cohort}{n}'
-    note='Router/independent: actual S128, 3 caps. Oracle: separate est256/eval128 table.'
+    note='Actual: S128, 3 caps. Proxy/oracle: separate marginal-utility table (eval128).'
     def save(fig,name):
         fig.text(.5,.008,note,ha='center',fontsize=8)
         fig.tight_layout(rect=[0,.035,1,1])
@@ -77,14 +83,15 @@ def build(root,proxy,dataset,asset,grid,cohort):
         plt.close(fig)
     plt.rcParams.update({'font.size':11,'axes.grid':True,'grid.alpha':.2})
     labels={'router':'Router (actual, first forward reused)','independent':'Independent (actual matched)',
-            'oracle':'Oracle (table, est256/eval128)'}
+            'oracle':'Oracle (table, est256/eval128)',
+            'proxy':'Router proxy (table; 3-seed mean)' if len(choice['seeds'])>1 else 'Router proxy (table)'}
     for field,ci,ylabel,filename in [('accuracy_pct','accuracy_ci_pct','Accuracy (%)','accuracy_vs_mean_nfe'),
         ('gain_pp','gain_ci_pp','Accuracy gain over independent (pp)','accuracy_gain_pp'),
         ('relative_accuracy_gain_pct','relative_gain_ci_pct','Relative accuracy gain over independent (%)','accuracy_gain_percent')]:
         fig,ax=plt.subplots(figsize=(8,4.8))
-        for method in ['independent','oracle','router']:
+        for method in ['independent','oracle','proxy','router']:
             rows=curves[method];x=[p['mean_nfe'] for p in rows];y=[p[field] for p in rows]
-            if method=='oracle':ax.plot(x,y,'--',color=COLORS[method],label=labels[method])
+            if method in ['oracle','proxy']:ax.plot(x,y,STYLES[method],color=COLORS[method],label=labels[method])
             else:
                 intervals=np.asarray([p[ci] for p in rows]);value=np.asarray(y)
                 ax.errorbar(x,y,yerr=np.maximum(np.stack([value-intervals[:,0],intervals[:,1]-value]),0),
@@ -110,15 +117,15 @@ def build(root,proxy,dataset,asset,grid,cohort):
             np.testing.assert_allclose(inv[i],check,atol=1e-7)
         inverses[name]=inv
     fig,ax=plt.subplots(figsize=(8,4.8))
-    for name,inv in inverses.items():ax.plot(100*targets,inv,'--' if name=='oracle' else '-',color=COLORS[name],label=labels[name])
+    for name,inv in inverses.items():ax.plot(100*targets,inv,STYLES[name],color=COLORS[name],label=labels[name])
     ax.set(xlabel='Target accuracy (%)',ylabel='Minimum mean NFE (descriptive mixtures)',title=title)
     ax.legend(fontsize=8);save(fig,'compute_for_accuracy')
     fig,axes=plt.subplots(1,2,figsize=(12,4.6));savings={}
-    for name in ['oracle','router']:
+    for name in ['oracle','proxy','router']:
         ratio=inverses['independent']/inverses[name];saving=100*(1-1/ratio)
         savings[name]=dict(savings_percent=saving.tolist(),nfe_ratio=ratio.tolist())
-        axes[0].plot(100*targets,saving,'--' if name=='oracle' else '-',color=COLORS[name],label=labels[name])
-        axes[1].plot(100*targets,ratio,'--' if name=='oracle' else '-',color=COLORS[name],label=labels[name])
+        axes[0].plot(100*targets,saving,STYLES[name],color=COLORS[name],label=labels[name])
+        axes[1].plot(100*targets,ratio,STYLES[name],color=COLORS[name],label=labels[name])
     for ax,value in zip(axes,[0,1]):
         ax.axhline(value,color=COLORS['independent'],ls=':',label='Independent');ax.set_xlabel('Target accuracy (%)');ax.legend(fontsize=7)
     axes[0].set_ylabel('NFE savings vs actual independent (%)');axes[1].set_ylabel('NFE ratio: independent / method')
@@ -132,11 +139,13 @@ def build(root,proxy,dataset,asset,grid,cohort):
     ax.set(xticks=np.arange(len(points)),xticklabels=[f"B{p['budget_cap']}\n{p['mean_nfe']:.2f} NFE" for p in points],
         xlabel='Nominal cap and measured mean NFE',ylabel='Fraction of actual generations',ylim=(0,1),title=title)
     ax.legend();save(fig,f'{cohort}_allocations')
-    notes=[note,'Oracle gains use table-independent; actual router gains use newly generated matched independent.',
+    notes=[note,'Oracle/proxy gains use table-independent; actual router gains use newly generated matched independent.',
+        'Proxy uses frozen legacy-selected router decisions on four feature draws, but scores them with prompt-marginal utility, not success conditional on the concrete suffix.',
+        f'Proxy averages {len(choice["seeds"])} separately deployed seed heads; actual MLP uses seed7101. Ridge is deterministic.',
         'Three measured actual points per curve; connecting lines do not add measurements.',
         'Gain CIs: saved paired question bootstrap, conditional on heads/rollouts/assignment; no NFE rematching inside each draw.',
         'Combined independent is matched separately in legacy/new, hence cohort-stratified.',
-        'Inverse: descriptive convex mixtures of the three actual points, no added fixed-K fallbacks or extrapolation; oracle is a separate table reference. No inverse CI.',
+        'Inverse: descriptive convex mixtures of the three actual points, no added fixed-K fallbacks or extrapolation; oracle/proxy are separate table references. No inverse CI.',
         'NFE ratio is not measured latency acceleration. MLP uses fixed seed7101, ridge has no SGD seed.']
     result=dict(grid=grid,cohort=cohort,questions=n,curves=curves,target_accuracy=targets.tolist(),
         inverse={k:v.tolist() for k,v in inverses.items()},compute_gain=savings,notes=notes,
@@ -146,8 +155,8 @@ def build(root,proxy,dataset,asset,grid,cohort):
         with (out/f'{name}_frontier.csv').open('w') as stream:
             writer=csv.DictWriter(stream,fieldnames=list(rows[0]));writer.writeheader();writer.writerows(rows)
     with (out/'inverse.csv').open('w') as stream:
-        writer=csv.writer(stream);writer.writerow(['accuracy',*inverses,'oracle_savings_pct','router_savings_pct','oracle_nfe_ratio','router_nfe_ratio'])
-        for i,t in enumerate(targets):writer.writerow([t,*[v[i] for v in inverses.values()],savings['oracle']['savings_percent'][i],savings['router']['savings_percent'][i],savings['oracle']['nfe_ratio'][i],savings['router']['nfe_ratio'][i]])
+        writer=csv.writer(stream);writer.writerow(['accuracy',*inverses,*[f'{k}_{metric}' for k in savings for metric in ['savings_pct','nfe_ratio']]])
+        for i,t in enumerate(targets):writer.writerow([t,*[v[i] for v in inverses.values()],*[v[metric][i] for v in savings.values() for metric in ['savings_percent','nfe_ratio']]])
     print('Saved',dest,flush=True)
 
 

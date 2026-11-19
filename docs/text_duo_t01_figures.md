@@ -35,6 +35,16 @@
   а не новые routed-генерации или истинный perfect-information ceiling.
   Его gain относится к table-independent; реальный router gain — к newly
   generated matched independent. Разные наборы rollout явно обозначены.
+- **Зелёная штрихпунктирная линия — Router proxy.** Это прежняя плотная
+  табличная оценка выбранной головы: решения по четырём feature draws
+  оцениваются средней utility вопроса для каждого K, без условной вероятности
+  успеха при конкретном начальном suffix. Признаки сами могут зависеть от
+  suffix; proxy-упрощение относится к оценке outcomes, не к удалению suffix
+  из входа головы. Proxy gain считается относительно table-independent.
+  Для K8/16/32 усредняются три отдельно обученных seed heads, тогда как actual
+  использует seed7101; для двух ridge-сеток этого различия нет. Proxy показан
+  на пяти графиках качества/compute; allocation panel остаётся распределением
+  фактических генераций, поскольку proxy сам по себе не новый sampler.
 - На accuracy-графике дополнительные fixed-K и dotted independent тоже из
   старой таблицы. Oracle CI здесь не дорисовываются из другого протокола.
 - `accuracy_gain_percent = 100 × (accuracy_router / accuracy_independent − 1)`.
