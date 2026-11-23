@@ -2,6 +2,7 @@
 from copy import deepcopy
 from pathlib import Path
 import sys
+import json
 import yaml
 from ..config import merge
 
@@ -30,7 +31,12 @@ DEFAULTS = {
 
 
 def load(path=None, overrides=()):
-    cfg = merge(DEFAULTS, yaml.safe_load(Path(path).read_text()) or {}) if path else deepcopy(DEFAULTS)
+    if path:
+        source = Path(path)
+        values = json.loads(source.read_text()) if source.suffix == '.json' else yaml.safe_load(source.read_text())
+        cfg = merge(DEFAULTS, values or {})
+    else:
+        cfg = deepcopy(DEFAULTS)
     for override in overrides:
         key, value = override.split('=', 1)
         node = cfg

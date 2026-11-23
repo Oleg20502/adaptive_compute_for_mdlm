@@ -122,6 +122,8 @@ def analyze(cfg,output,evaluator='gpt2'):
     if evaluator=='gpt2':
         # A few caps bound CPU cost of the est-size diagnostic.
         selected_caps=sorted(set(float(x) for x in np.quantile(costs,[.25,.5,.75])))
+        sensitivity_policies={'collection_id':saved['collection_id'],
+                              'gpt2_scorer_id':saved['gpt2_scorer_id'],'points':[]}
         for size in cfg['analysis']['est_sizes']:
             if size>arrays['est'].shape[2]: continue
             utility=arrays['est'][:,:,:size].mean(2)
@@ -130,7 +132,34 @@ def analyze(cfg,output,evaluator='gpt2'):
                 independent=optimize(utility,costs,float((policy@costs).mean()),'independent')
                 gain=((policy-independent)*test).sum(1)
                 report['sensitivity'].append({'est':size,'budget_cap':cap,'gain':float(gain.mean()),
+                    'selection_gain':float(((policy-independent)*utility).sum(1).mean()),
                     'gain_ci':np.quantile(weights@gain,[.025,.975]).tolist()})
+                sensitivity_policies['points'].append({'est':size,'budget_cap':cap,
+                    'policy':policy.tolist(),'matched_independent':independent.tolist()})
+        atomic_json(root/'sensitivity_policies.json',sensitivity_policies)
+    else:
+        path=output/'analysis/gpt2/sensitivity_policies.json'
+        if path.exists():
+            sensitivity_policies=read_json(path)
+            if (sensitivity_policies['collection_id']!=saved['collection_id']
+                    or sensitivity_policies['gpt2_scorer_id']!=saved['gpt2_scorer_id']):
+                raise ValueError('Est-size policies have stale provenance; rebuild GPT-2 analysis')
+            for entry in sensitivity_policies['points']:
+                gain=((np.asarray(entry['policy'])-np.asarray(entry['matched_independent']))*test).sum(1)
+                report['sensitivity'].append({'est':entry['est'],'budget_cap':entry['budget_cap'],
+                    'gain':float(gain.mean()),'gain_ci':np.quantile(weights@gain,[.025,.975]).tolist()})
+    report['marginal_gain_stability']=[]
+    for size in cfg['analysis']['est_sizes']:
+        if size>arrays['est'].shape[2]: continue
+        utility=arrays['est'][:,:,:size].mean(2)
+        for j in range(m-1):
+            x,y=utility[:,j+1]-utility[:,j],test[:,j+1]-test[:,j]
+            covariance=float(np.mean(x*y)-x.mean()*y.mean())
+            boot_cov=weights@(x*y)-(weights@x)*(weights@y)
+            report['marginal_gain_stability'].append({'est':size,'low':saved['K'][j],
+                'high':saved['K'][j+1],'correlation':float(np.corrcoef(x,y)[0,1]) if np.std(x)>0 and np.std(y)>0 else None,
+                'cross_pool_covariance':covariance,'covariance_ci':np.quantile(boot_cov,[.025,.975]).tolist(),
+                'mean_est_gain':float(x.mean()),'mean_eval_gain':float(y.mean())})
     report['marginal_gains']=[{'low':saved['K'][j],'high':saved['K'][j+1],
         'est':(est[:,j+1]-est[:,j]).tolist(),'eval':(test[:,j+1]-test[:,j]).tolist(),
         'correlation':(float(np.corrcoef(est[:,j+1]-est[:,j],test[:,j+1]-test[:,j])[0,1])
@@ -237,6 +266,22 @@ def plots(report,root):
             pts=[p for p in report['diagnostics'] if p['source']==source]
             ax.plot([p['K'] for p in pts],[p['repeated_4gram_fraction'] for p in pts],label=source)
     save('diagnostics','K','Repeated 4-gram fraction',diag)
+    if report['sensitivity']:
+        def sensitivity(ax):
+            for cap in sorted({p['budget_cap'] for p in report['sensitivity']}):
+                pts=[p for p in report['sensitivity'] if p['budget_cap']==cap]
+                ax.plot([p['est'] for p in pts],[p['gain'] for p in pts],marker='o',label=f'B={cap:g}')
+                ax.fill_between([p['est'] for p in pts],[p['gain_ci'][0] for p in pts],
+                                [p['gain_ci'][1] for p in pts],alpha=.12)
+            ax.axhline(0,color='gray',lw=.8);ax.set_xscale('log',base=2)
+        save('oracle_gain_vs_est','Est rollouts','Eval log-score gain (GPT-2-selected policies)',sensitivity)
+    if report['marginal_gain_stability']:
+        def correlations(ax):
+            for j in range(len(report['K'])-1):
+                pts=[p for p in report['marginal_gain_stability'] if p['low']==report['K'][j] and p['correlation'] is not None]
+                ax.plot([p['est'] for p in pts],[p['correlation'] for p in pts],marker='o',label=f'{report["K"][j]} -> {report["K"][j+1]}')
+            ax.axhline(0,color='gray',lw=.8);ax.set_xscale('log',base=2)
+        save('gain_correlation_vs_est','Est rollouts','Marginal gain est/eval correlation',correlations)
     fig,axes=plt.subplots(1,len(report['sources']),figsize=(5*len(report['sources']),4),squeeze=False)
     for ax,source in zip(axes[0],report['sources']):
         for k in report['K']:

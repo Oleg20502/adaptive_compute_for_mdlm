@@ -201,3 +201,50 @@ Plots: log-score/GenPPL frontier, matched-cost gains, compute-for-quality,
 compute savings/ratio, allocations, per-source frontiers and repetition
 diagnostics. JSON additionally contains marginal-gain distributions/correlation,
 rollout variance/SE versus S, source allocations and natural-continuation scores.
+
+## Precision continuation: one approximately 10-hour run on eight H100
+
+The completed512-document screen is extended in place to **est128/eval64**,
+with the same five K, generation batch64 and scoring batch32. Existing rollouts
+and seeds are retained. Targets are total counts, not additional counts.
+
+```bash
+cd /home/jovyan/ovkashurin/adaptive_compute_for_mdlm
+bash scripts/run_owt_precision.sh
+```
+
+The wrapper reads the frozen screen config, verifies its generation identity,
+and preserves the initial reports under `precision_followup/baseline/`. It then:
+
+1. Adds missing generations to reach est128/eval64 using all eight GPUs.
+2. Scores with GPT-2 and builds policies/frontiers and est-size sensitivity.
+3. Scores with Qwen and evaluates **the same GPT-2-selected policies**, including
+   policies selected with est1/2/4/8/16/32/64/128. Qwen does not refit policies.
+4. Saves curves `oracle_gain_vs_est.png` and `gain_correlation_vs_est.png` for
+   both evaluators, plus the existing frontier, compute and diagnostics plots.
+
+For the original est4/eval4 screen, the extension adds471040 outputs; the final
+collection contains491520 outputs. The measured forecast on2026-11-24 is8.32h
+generation +0.20h GPT-2 scoring +0.70h Qwen scoring =9.22h steady state.
+Allow roughly9–11h including model loads, storage/serialization and CPU analysis;
+this is an estimate, not a deadline or hard termination limit.
+
+Read-only compatibility check and runtime forecast, without planning new jobs
+or loading a model:
+
+```bash
+bash scripts/run_owt_precision.sh --check-only
+```
+
+The same command resumes after interruption. `precision_followup/state.json`
+marks completion only after both evaluators finish. The original `state.json`
+marks the generation/GPT-2 phase, so use the precision state for this wrapper.
+Final results are in `analysis/gpt2/` and `analysis/qwen/`, with raw arrays,
+saved policies and numerical reports. Sensitivity bootstrap intervals remain
+conditional on each frozen est-selected policy.
+
+Optional settings: `OUTPUT`, `EST`, `EVAL_ROLLOUTS`, `DEVICES`, `PYTHON_BIN`.
+Devices accept either comma-separated indices or a JSON list, for example
+`DEVICES='[0,1,2,3]'`. Fewer GPUs change runtime, not the frozen batch jobs.
+The script never installs packages or automatically changes the sampler,
+batch sizes, question cohort or budget grid.
