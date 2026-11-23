@@ -1,0 +1,19 @@
+# Phase 0: prefix512 -> continuation512. K DDPM updates cost K+1 NFE.
+backend:
+  kind: hf
+  model: kuleshov-group/mdlm-owt
+  revision: d0958fa851335ece6c15260ce0025f030673c0fb
+execution:
+  devices: [0]
+data:
+  per_source: 512
+sampling:
+  est: 16
+  eval: 16
+generation:
+  budgets: [32, 64, 128, 256, 512]
+  batch_size: 16
+scoring:
+  batch_size: 8
+analysis:
+  bootstrap: 2000

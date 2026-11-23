@@ -3,6 +3,8 @@
 The independent text-DLM pipeline is documented in
 [text_pipeline.md](docs/text_pipeline.md); its CLI is `mdlm-text` and its package
 is `adaptive_text`. It does not import or require the toy experiment package.
+The OWT-MDLM continuation screen and oracle study, including 1/2/4/8 GPU
+commands and GPT-2/Qwen scoring, are documented in [text_owt.md](docs/text_owt.md).
 The [text oracle results](docs/text_oracle_results.md) summarize accuracy and
 compute gains, est/eval sensitivity, and confidence intervals.
 

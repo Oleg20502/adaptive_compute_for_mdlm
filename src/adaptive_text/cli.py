@@ -10,12 +10,16 @@ from .io import atomic_json
 
 
 def main(argv=None):
+    from .owt.cli import COMMANDS as OWT_COMMANDS, main as owt_main
+    effective = sys.argv[1:] if argv is None else argv
+    if effective and effective[0] in OWT_COMMANDS:
+        return owt_main(effective)
     from .router.study import COMMANDS
     parser = argparse.ArgumentParser(description="Frozen text-DLM oracle allocation experiments")
     parser.add_argument("command", choices=["audit", "prepare-data", "benchmark", "collect",
                                            "score", "analyze-oracle", "run-oracle-study", "prepare-dev-extension", "run-dev-extension",
                                            "prepare-train-factorial", "run-train-factorial", "run-factorial-epochs", "run-router-boosting", "run-router-small-mlp",
-                                           "run-router-blend", "run-router-dropout", "run-mdlm-study", "run-mdlm-router-study", "run-mdlm-stochastic-study", *COMMANDS])
+                                           "run-router-blend", "run-router-dropout", "run-mdlm-study", "run-mdlm-router-study", "run-mdlm-stochastic-study", *COMMANDS, *sorted(OWT_COMMANDS)])
     parser.add_argument("--config", help="YAML configuration; paths are relative to current directory")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
