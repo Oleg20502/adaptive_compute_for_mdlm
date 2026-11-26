@@ -23,7 +23,7 @@ OWT-MDLM в этот отчёт не входит: для него пока ис
    **+0,642 п.п., 95% CI [+0,251; +1,049]**. Это сравнение выбранных
    pipelines внутри sweep, а не изолированный эффект одного hidden layer.
 3. **MDLM greedy confidence, K3:** наиболее высокая точечная оценка среди
-   приведённых конфигураций — **1,673 п.п.** у linear utility с MSE на
+   приведённых конфигураций — **1,673 п.п.** у Linear / utility с MSE на
    L2-признаках. MLP и ridge рассматриваются в той же сводной таблице с
    явным указанием preprocessing. Превосходство одной архитектуры в целом
    не установлено. Дополнительные результаты K4 вынесены в приложение A.
@@ -161,16 +161,18 @@ y_{ik}=\frac{c_{ik}}{S_{ik}},\qquad
 
 | Голова | Тип выхода | Реализация | Что проверяет |
 |---|---|---|---|
-| Linear utility | \(p\in(0,1)^M\) | Linear(768,M) + sigmoid | Достаточность линейного отображения в utility |
-| MLP utility | \(p\in(0,1)^M\) | LayerNorm → Linear → GELU → Dropout → Linear → sigmoid | Пользу нелинейности и регуляризации |
-| Neural utility gain prediction | \(d\in\mathbb R^{M-1}\) | Linear/MLP без sigmoid | Предсказание соседних utility gains |
-| Ridge utility gains | \(d\in\mathbb R^{M-1}\) | Линейная регрессия с L2, float64 | Utility gain prediction без градиентного обучения и случайной инициализации |
-| CatBoost utility | \(p\in(0,1)^M\) | Отдельная CrossEntropy-модель для каждого K | Бустинг по вероятностям успеха |
-| CatBoost utility gains | \(d\in\mathbb R^{M-1}\) | Общие деревья с несколькими outputs | Бустинг по соседним приростам |
-| Probability blend | \(p\in(0,1)^M\) | Смесь готовых linear/MLP predictions | Дополняют ли ошибки голов друг друга |
+| Linear / utility | \(p\in(0,1)^M\) | Linear(768,M) + sigmoid | Достаточность линейного отображения в utility |
+| MLP / utility | \(p\in(0,1)^M\) | LayerNorm → Linear → GELU → Dropout → Linear → sigmoid | Пользу нелинейности и регуляризации |
+| Linear / utility gains | \(d\in\mathbb R^{M-1}\) | Linear(768,M−1), без sigmoid | Линейный прогноз соседних utility gains |
+| MLP / utility gains | \(d\in\mathbb R^{M-1}\) | LayerNorm → Linear → GELU → Dropout → Linear, без sigmoid | Нелинейный прогноз соседних utility gains |
+| Ridge / utility gains | \(d\in\mathbb R^{M-1}\) | Линейная регрессия с L2, float64 | Utility gain prediction без градиентного обучения и случайной инициализации |
+| CatBoost / utility | \(p\in(0,1)^M\) | Отдельная CrossEntropy-модель для каждого K | Бустинг по вероятностям успеха |
+| CatBoost / utility gains | \(d\in\mathbb R^{M-1}\) | Общие деревья с несколькими outputs | Бустинг по соседним приростам |
+| Probability blend / utility | \(p\in(0,1)^M\) | Смесь готовых linear/MLP predictions | Дополняют ли ошибки голов друг друга |
 
-Для K3 linear utility имеет **2307** параметров, linear/ridge для utility gains —
-**1538**, MLP utility h32 —**26 243** с учётом LayerNorm.
+Для K3 **Linear / utility** имеет 2307 параметров, **Linear / utility gains**
+и **Ridge / utility gains** —по 1538, **MLP / utility** с h32 —26 243
+с учётом LayerNorm.
 
 Для utility gain heads относительные scores восстанавливаются как
 
@@ -231,12 +233,13 @@ L_{\mathrm{gain}}=
 L_{\mathrm{BCE+gain}}=L_{\mathrm{BCE}}+\alpha L_{\mathrm{gain}},\qquad\alpha>0.
 \]
 
-Проверенные \(\alpha\): IDLM —1/10; MDLM linear utility —.25/1/4 в полной
-сетке; MDLM MLP utility —1. Все значения относятся к нормировкам выше.
+Проверенные \(\alpha\): IDLM —1/10; MDLM Linear / utility —.25/1/4 в полной
+сетке; MDLM MLP / utility —1. Все значения относятся к нормировкам выше.
 
 ### 3.4. Losses для utility gain prediction
 
-Здесь выход \(d_{ij}\) signed и не проходит sigmoid. Обозначим
+Utility gains могут быть отрицательными, нулевыми и положительными;
+ограничение знака не вводится. Выход \(d_{ij}\) не проходит sigmoid. Обозначим
 \(e_{ij}=d_{ij}-\delta_{ij}\).
 
 **Adjacent MSE** обучает только соседние приросты:
@@ -279,23 +282,24 @@ adjacent или all-pairs MSE плюс L2 коэффициентов, со св�
 Обозначения: **I** —IDLM; **G** —MDLM greedy; **S** —MDLM stochastic T=1.
 Наличие формулы не означает, что проверены все её сочетания с головами.
 
-| Выход / голова | Targets в loss | Проверенные losses | Где проверено |
+| Голова / выход | Targets в loss | Проверенные losses | Где проверено |
 |---|---|---|---|
-| Utilities / Linear | Абсолютные \(y\) | BCE | I, G, S |
-| Utilities / Linear | Абсолютные \(y\) | Utility MSE | G, S |
-| Utilities / Linear | Все разности \(y_b-y_a\) | Gain-only | I, G, S |
-| Utilities / Linear | \(y\) и все разности | BCE+gain | I, G, S |
-| Utilities / MLP | Абсолютные \(y\) | BCE; utility MSE | BCE: I/G/S; MSE: G/S |
-| Utilities / MLP | Все разности \(y_b-y_a\) | Gain-only | G |
-| Utilities / MLP | \(y\) и все разности | BCE+gain | I, G, S |
-| Utility gains (signed) / Linear, обучаемый AdamW | Соседние \(\delta\) либо все пары через cumsum | Adjacent / all-pairs MSE | G, S |
-| Utility gains (signed) / MLP | То же | Adjacent / all-pairs MSE | G, S |
-| Utility gains (signed) / Ridge | То же | Adjacent / all-pairs MSE + L2 | I, G, S |
-| Utilities / CatBoost | Абсолютные \(y\) | CrossEntropy | I |
-| Utility gains (signed) / CatBoost | Соседние \(\delta\) | MultiRMSE | I |
-| Utilities / probability blend | Нет нового supervised fit | Loss не оптимизируется | I |
+| Linear / utility | Абсолютные \(y\) | BCE | I, G, S |
+| Linear / utility | Абсолютные \(y\) | Utility MSE | G, S |
+| Linear / utility | Все разности \(y_b-y_a\) | Gain-only | I, G, S |
+| Linear / utility | \(y\) и все разности | BCE+gain | I, G, S |
+| MLP / utility | Абсолютные \(y\) | BCE | I, G, S |
+| MLP / utility | Абсолютные \(y\) | Utility MSE | G, S |
+| MLP / utility | Все разности \(y_b-y_a\) | Gain-only | G |
+| MLP / utility | \(y\) и все разности | BCE+gain | I, G, S |
+| Linear (AdamW) / utility gains | Соседние \(\delta\) либо все пары через cumsum | Adjacent / all-pairs MSE | G, S |
+| MLP / utility gains | То же | Adjacent / all-pairs MSE | G, S |
+| Ridge / utility gains | То же | Adjacent / all-pairs MSE + L2 | I, G, S |
+| CatBoost / utility | Абсолютные \(y\) | CrossEntropy | I |
+| CatBoost / utility gains | Соседние \(\delta\) | MultiRMSE | I |
+| Probability blend / utility | Нет нового supervised fit | Loss не оптимизируется | I |
 
-BCE — вероятностный objective: к signed gains, которые могут быть
+BCE — вероятностный objective: к utility gains, которые могут быть
 отрицательными, он здесь не применяется. Utility MSE не проверялся на
 выходах utility gains как loss абсолютных вероятностей. Pure gain-loss из 3.3
 и all-pairs MSE для utility gains из 3.4 похожи по supervised разностям, но используют
@@ -319,7 +323,7 @@ train N2048/S64, calibration N512; оценка —new eval N1536/S128.
 
 | Frozen вариант | Mean gain, п.п. |
 |---|---:|
-| DLM features + linear BCE, fixed epoch 200 | 0.882 |
+| DLM features + Linear / utility, BCE, fixed epoch 200 | 0.882 |
 | DLM features + MLP128 | 0.807 |
 | E5-small-v2 features + linear | 0.274 |
 | Difficulty-only predictor | 0.552 |
@@ -335,8 +339,14 @@ DLM features дают существенно больше сигнала, чем
 
 ### 4.2. Число эпох: улучшение BCE не гарантирует улучшение routing
 
-train N2048/S64, fixed-epoch linear BCE, checkpoints до 2000 эпох.
-Оценка —**legacy eval N512/S128**.
+Модель —**Linear / utility**, то есть Linear(768,3) + sigmoid, loss —**BCE**.
+train N2048/S64; оценка —**legacy eval N512/S128**. AdamW/lr.001,
+weight decay=.001, batch=128; seeds7101/7102/7103.
+
+Для каждого seed обучается одна траектория до 2000 эпох. Строка с epoch E
+использует веса **непосредственно после E эпох**. Это checkpoints одной
+архитектуры при разной длительности обучения, без early stopping и без
+замены на best-so-far checkpoint по validation loss.
 
 | Epoch | Mean gain, п.п. | BCE на legacy eval |
 |---:|---:|---:|
@@ -362,8 +372,11 @@ train N2048/S64, fixed-epoch linear BCE, checkpoints до 2000 эпох.
 
 ### 4.3. Weight decay
 
-train N2048/S64, оценка —legacy eval N512/S128. Проверены AdamW
-decay0/.001/.01/.1/1, три seeds и девять checkpoints —135 checkpoints.
+Модель —**Linear / utility**, Linear(768,3) + sigmoid на frozen IDLM features;
+loss —**BCE**, как в разделе 4.2. train N2048/S64, оценка —legacy eval N512/S128.
+Проверены AdamW weight decay=0/.001/.01/.1/1, три seeds и девять checkpoints
+до 2000 эпох —135 checkpoints. Learning rate=.001, batch=128; меняется
+weight decay, архитектура и loss фиксированы.
 
 | Decay | Gain epoch 200 | Gain epoch 400 | Gain epoch 2000 |
 |---:|---:|---:|---:|
@@ -404,7 +417,7 @@ checkpoint, оценённый дважды. Преимущество ridge не
 utility gain prediction заметно переобучается: исключение абсолютного
 уровня utilities само по себе не устраняет шум targets.
 
-#### 4.4.2. Losses при одной sigmoid-linear архитектуре
+#### 4.4.2. Losses при фиксированной модели Linear / utility
 
 **Постановка.** Одна utility-head, train N2048/S64, одинаковые optimizer,
 seeds, batching и calibration N512. Цели: BCE, BCE+gain α1/10, gain-only;
@@ -435,7 +448,7 @@ probabilities сильно некалиброваны. Относительны�
 
 ### 4.5. Размер train и точность labels
 
-Контроль — linear BCE, fixed epoch 200. Четыре train-таблицы вложены по
+Контроль — Linear / utility, BCE, fixed epoch 200. Четыре train-таблицы вложены по
 вопросам и rollout; основная оценка —new eval N1536/S128.
 
 | train N | S/K | Mean gain, п.п. |
@@ -465,14 +478,14 @@ train N2048/S64 даёт +0.1074 п.п., CI [+0.0362; +0.1791]. Это допо�
 
 ### 4.6. Архитектура на train N4096/S128: CatBoost, MLP, blend, dropout
 
-Общий контроль —linear BCE **fixed epoch 200**, new eval N1536/S128. Все строки
+Общий контроль —Linear / utility, BCE **fixed epoch 200**, new eval N1536/S128. Все строки
 выбраны по policy estimation на legacy eval; приведены pointwise парные CI разности с контролем.
 
 | Вариант | Mean gain, п.п. | Δ к linear, п.п. | 95% CI Δ |
 |---|---:|---:|---|
-| Linear BCE | 0.9800 | — | — |
+| Linear / utility, BCE | 0.9800 | — | — |
 | CatBoost BCE, depth 4/L2=30/1000 trees | 0.7076 | −0.2724 | [−0.3562; −0.1889] |
-| CatBoost utility gains, depth 4/L2=10/1000 trees | 0.8649 | −0.1151 | [−0.1969; −0.0332] |
+| CatBoost / utility gains, depth 4/L2=10/1000 trees | 0.8649 | −0.1151 | [−0.1969; −0.0332] |
 | MLP16, p=.1, WD=.1, epoch 50 | 0.9617 | −0.0183 | [−0.0977; +0.0633] |
 | MLP32, p=.1, WD=.1, epoch 100 | 0.9261 | −0.0539 | [−0.1435; +0.0352] |
 | 75% linear +25% указанной MLP16 | 1.0193 | +0.0393 | [+0.0041; +0.0758] |
@@ -510,12 +523,12 @@ MLP32/p=.5 не проверялось; его качество не следу�
 
 Для архитектурных сравнений выше контроль —fixed epoch 200. В общих
 [итоговых IDLM-графиках](text_oracle_router_report.md) используется
-**linear BCE epoch 400**, выбранный по policy estimation на legacy eval из 50/100/200/400.
+**Linear / utility, BCE epoch 400**, выбранный по policy estimation на legacy eval из 50/100/200/400.
 Его new eval gain 0.9756 и контрольные 0.9800 относятся к разным checkpoints.
 Считать их одним и тем же вариантом или объявлять 400 доказанно лучшей
 эпохой нельзя.
 
-Рабочий вывод: сохранять linear BCE как основной простой reference;
+Рабочий вывод: сохранять Linear / utility, BCE как основной простой reference;
 регуляризованную маленькую MLP и blend — как конкурентные варианты с
 небольшими, пока не окончательно подтверждёнными прибавками.
 
@@ -534,7 +547,7 @@ preprocessing: L2-нормированные признаки и те же пр�
 в одной таблице раздела 7. Дополнительный action set K4=32/64/128/256
 рассмотрен в приложении A.
 
-Для L2-признаков проверены linear BCE/MSE/BCE+gain/gain и MLP16/32 с
+Для L2-признаков проверены Linear / utility, BCE/MSE/BCE+gain/gain и MLP16/32 с
 dropout.1/.5, checkpoints10/25/50/100/200. Для стандартизованных признаков
 полная сетка архитектур и целей общая у greedy и stochastic MDLM:
 
@@ -542,11 +555,11 @@ dropout.1/.5, checkpoints10/25/50/100/200. Для стандартизованн
 
 | Семейство | Проверенная сетка | Вариантов |
 |---|---|---:|
-| Linear utilities | BCE/MSE/gain/BCE+gain α=.25/1/4; WD=.001/.01/.1/1 | 24 |
-| Linear utility gains | Adjacent/all-pairs; те же 4 WD | 8 |
-| MLP utilities | h8/16/32/64; p0/.2/.5; WD=.01/.1; BCE/MSE/BCE+gain α1 | 72 |
-| MLP utility gains | h16/32; p0/.5; WD=.01/.1; adjacent/all-pairs | 16 |
-| Ridge utility gains | Adjacent/all-pairs ×8 λ от 0 до 1 | 16 |
+| Linear / utility | BCE/MSE/gain/BCE+gain α=.25/1/4; WD=.001/.01/.1/1 | 24 |
+| Linear / utility gains | Adjacent/all-pairs; те же 4 WD | 8 |
+| MLP / utility | h8/16/32/64; p0/.2/.5; WD=.01/.1; BCE/MSE/BCE+gain α1 | 72 |
+| MLP / utility gains | h16/32; p0/.5; WD=.01/.1; adjacent/all-pairs | 16 |
+| Ridge / utility gains | Adjacent/all-pairs ×8 λ от 0 до 1 | 16 |
 
 120 neural variants ×3 seeds ×9 checkpoints
 (1/2/5/10/20/50/100/200/400) = **3240 neural checkpoints**, плюс 16 ridge.
@@ -574,11 +587,11 @@ settings являются частью конфигурации, а не осн�
 
 | Семейство | Выбранный loss | h / dropout | WD / λ | Epoch | Gain на new eval, п.п. | 95% CI gain |
 |---|---|---|---:|---:|---:|---|
-| Linear utility | BCE+gain α=4 | — | 1 | 400 | 1.669 | [+1.067; +2.297] |
-| Linear utility gains | Adjacent MSE | — | 1 | 50 | 1.260 | [+0.772; +1.791] |
-| MLP utility | BCE | 32 / 0.5 | 0.1 | 20 | 2.311 | [+1.904; +2.732] |
-| MLP utility gains | All-pairs MSE | 16 / 0.5 | 0.1 | 20 | 1.946 | [+1.532; +2.385] |
-| Ridge utility gains | all_pairs | — | 1 | — | 2.399 | [+2.004; +2.824] |
+| Linear / utility | BCE+gain α=4 | — | 1 | 400 | 1.669 | [+1.067; +2.297] |
+| Linear / utility gains | Adjacent MSE | — | 1 | 50 | 1.260 | [+0.772; +1.791] |
+| MLP / utility | BCE | 32 / 0.5 | 0.1 | 20 | 2.311 | [+1.904; +2.732] |
+| MLP / utility gains | All-pairs MSE | 16 / 0.5 | 0.1 | 20 | 1.946 | [+1.532; +2.385] |
+| Ridge / utility gains | all_pairs | — | 1 | — | 2.399 | [+2.004; +2.824] |
 
 ### 6.1. Что изменилось относительно linear
 
@@ -586,11 +599,11 @@ settings являются частью конфигурации, а не осн�
 
 | Сравнение | Δ gain, п.п. | 95% CI Δ |
 |---|---:|---|
-| MLP utility −linear utility | +0.642 | [+0.251; +1.049] |
-| Ridge utility gains −linear utility | +0.730 | [+0.323; +1.172] |
-| Linear utility gains −linear utility | −0.410 | [−0.688; −0.102] |
-| MLP utility gains −MLP utility | −0.364 | [−0.640; −0.102] |
-| Ridge utility gains −MLP utility | +0.088 | [−0.194; +0.376] |
+| MLP / utility −Linear / utility | +0.642 | [+0.251; +1.049] |
+| Ridge / utility gains −Linear / utility | +0.730 | [+0.323; +1.172] |
+| Linear / utility gains −Linear / utility | −0.410 | [−0.688; −0.102] |
+| MLP / utility gains −MLP / utility | −0.364 | [−0.640; −0.102] |
+| Ridge / utility gains −MLP / utility | +0.088 | [−0.194; +0.376] |
 
 В этом протоколе nonlinear utility head полезна. Но из последней строки
 не следует, что ridge доказанно лучше MLP: парный CI включает 0. Также
@@ -604,12 +617,12 @@ new eval на него было бы дополнительным выбором
 
 ### 6.2. Что говорит выбор эпох и loss
 
-MLP utility/utility gains выбраны на 20 эпохах, linear utility gains —на 50, linear utility
+MLP / utility и MLP / utility gains выбраны на 20 эпохах, Linear / utility gains —на 50, Linear / utility
 —на 400. Универсальный рецепт «всем головам дать больше эпох» не поддержан:
 выбранные длительности существенно различаются. Это результат selection,
 а не доказательство истинной оптимальности каждой эпохи.
 
-BCE+gain α4 выбран внутри linear utility family, но общий победитель —
+BCE+gain α4 выбран внутри Linear / utility family, но общий победитель —
 MLP с **обычной BCE**. Поэтому наличие gain-loss у одной выбранной головы
 не доказывает его универсальной пользы. Utility gain regression тоже не всегда
 лучше: neural utility gain heads уступают соответствующим utility controls,
@@ -657,9 +670,9 @@ MLP включает входной LayerNorm. Метрика —mean gain на�
 | Utilities | MLP32, p=0.5 | L2 | Gain-only | 0.1 | 10 | 1.026 | [+0.364; +1.690] |
 | Utilities | MLP32, p=0.5 | L2 | BCE+gain, α=1 | 0.1 | 10 | 1.538 | [+0.912; +2.180] |
 | Utilities | MLP64, p=0.2 | L2 + std | BCE | 0.01 | 5 | 0.480 | [-0.439; +1.374] |
-| Utility gains (signed) | Linear | L2 + std | Adjacent MSE | 1 | 20 | 0.151 | [-0.822; +1.112] |
-| Utility gains (signed) | MLP16, p=0.5 | L2 + std | All-pairs MSE | 0.1 | 10 | 0.517 | [-0.278; +1.326] |
-| Utility gains (signed) | Ridge | L2 + std | All-pairs MSE + L2 | 0.1 | — | 0.914 | [+0.015; +1.815] |
+| Utility gains | Linear | L2 + std | Adjacent MSE | 1 | 20 | 0.151 | [-0.822; +1.112] |
+| Utility gains | MLP16, p=0.5 | L2 + std | All-pairs MSE | 0.1 | 10 | 0.517 | [-0.278; +1.326] |
+| Utility gains | Ridge | L2 + std | All-pairs MSE + L2 | 0.1 | — | 0.914 | [+0.015; +1.815] |
 
 Independent в сохранённых greedy-сравнениях имеет четыре доступных действия
 32/64/128/256, тогда как роутеры этой таблицы —только три. Это общий и более
@@ -667,17 +680,17 @@ Independent в сохранённых greedy-сравнениях имеет ч�
 
 ### 7.2. Архитектура и training settings
 
-- **Linear utility:** самая высокая точка —MSE, L2-признаки, WD=.01,
+- **Linear / utility:** самая высокая точка —MSE, L2-признаки, WD=.01,
   epoch 25: **1.673 п.п.** Разность BCE с этим MSE-вариантом равна
   −0.058 п.п., парный CI [−0.167; +0.055]; превосходство MSE не установлено.
-- **MLP utility:** на L2-признаках MSE-вариант даёт 1.576 п.п.; его разность
+- **MLP / utility:** на L2-признаках MSE-вариант даёт 1.576 п.п.; его разность
   с указанным linear MSE —−0.097 п.п., CI [−0.577; +0.395]. Более сложная
   голова не показала преимущества. Конфигурации со стандартизацией тоже
   включены в общий каталог, но отличаются одновременно training settings.
 - **Utility gain prediction:** regularized ridge на стандартизованных признаках даёт
   0.914 п.п.; neural utility gain heads —0.151/0.517 п.п. Эти точки сами по себе
   не доказывают superiority ridge над каждой другой головой. Все доступные
-  парные contrasts стандартизованных семейств к их linear utility reference
+  парные contrasts стандартизованных семейств к их Linear / utility reference
   имеют CI, включающий 0.
 
 Самая высокая new eval point estimate не означает доказанно лучшую конфигурацию
@@ -700,7 +713,7 @@ compute. Стандартизация —часть описания модел�
 эквивалентности в общем случае нет. Из таблицы нельзя заключить, что именно
 стандартизация вызвала наблюдаемую разницу качества.
 
-Рабочий reference на K3 —**linear utility/MSE, L2, WD=.01, epoch 25**.
+Рабочий reference на K3 —**Linear / utility/MSE, L2, WD=.01, epoch 25**.
 Его legacy eval selection gain 1.831 п.п. —наибольший среди представителей этой
 K3-таблицы; настройки не выбирались по new eval N1536.
 Для причинного вывода о preprocessing нужна отдельная согласованная абляция;
@@ -720,7 +733,7 @@ contrasts. Одних отдельных CI gain для этого недост�
 |---|---|---|
 | IDLM, фиксированная голова по эпохам | Одна trajectory и данные | Позднее улучшение BCE может не улучшать routing |
 | IDLM BCE/BCE+gain/gain-only | Одна sigmoid-linear architecture, согласованная сетка | В этой сетке смена loss не дала преимущества |
-| IDLM ridge utility gain prediction против sigmoid-linear | Меняются loss, class и optimizer | Utility gain regression работоспособна, но её superiority не показана |
+| IDLM Ridge / utility gain prediction против sigmoid-linear | Меняются loss, class и optimizer | Utility gain regression работоспособна, но её superiority не показана |
 | IDLM p=.1→.5 при h32/epoch 100/WD=.1 | Остальные настройки фиксированы | Dropout улучшает эту MLP; contrast вторичный |
 | IDLM N×S | Вложенные метки и одинаковый контроль | Больше данных даёт небольшой положительный эффект |
 | MDLM MLP/ridge против linear в одном sweep | Сравниваются tuned family representatives | Практический выбор family меняет качество; это не эффект одного слоя/loss |
@@ -731,9 +744,9 @@ contrasts. Одних отдельных CI gain для этого недост�
 
 | Setting | Сильный зафиксированный reference | Статус альтернатив |
 |---|---|---|
-| IDLM ancestral | Linear utility +BCE, контрольepoch200; в итоговых графиках selected epoch 400 | MLP32/p=.5 и probability blend конкурентны, superiority не установлена |
+| IDLM ancestral | Linear / utility +BCE, контрольepoch200; в итоговых графиках selected epoch 400 | MLP32/p=.5 и probability blend конкурентны, superiority не установлена |
 | MDLM stochastic confidence T=1 | MLP32/BCE/p=.5/WD=.1/epoch 20, выбор на legacy eval | Ridge all-pairs λ1 статистически не отличён от MLP и стоит сохранить контрольным |
-| MDLM greedy, K3 | Linear utility/MSE, L2, WD=.01, epoch 25 | MLP и ridge включены в общий каталог; универсальное превосходство архитектуры не установлено |
+| MDLM greedy, K3 | Linear / utility/MSE, L2, WD=.01, epoch 25 | MLP и ridge включены в общий каталог; универсальное превосходство архитектуры не установлено |
 
 Самые содержательные общие наблюдения:
 
@@ -808,20 +821,20 @@ JSON; CI и choices не переоценивались по новым данн
 | Utilities | MLP32, p=0.5 | L2 | Gain-only | 0.1 | 10 | 1.092 | [+0.467; +1.739] |
 | Utilities | MLP32, p=0.5 | L2 | BCE+gain, α=1 | 0.1 | 10 | 1.450 | [+0.914; +2.019] |
 | Utilities | MLP64, p=0.5 | L2 + std | BCE+gain, α=1 | 0.1 | 5 | 0.991 | [+0.106; +1.867] |
-| Utility gains (signed) | Linear | L2 + std | Adjacent MSE | 1 | 20 | 0.172 | [-0.787; +1.122] |
-| Utility gains (signed) | MLP16, p=0.5 | L2 + std | All-pairs MSE | 0.1 | 10 | 0.681 | [-0.095; +1.489] |
-| Utility gains (signed) | Ridge | L2 + std | Adjacent MSE + L2 | 1 | — | 1.369 | [+0.674; +2.093] |
+| Utility gains | Linear | L2 + std | Adjacent MSE | 1 | 20 | 0.172 | [-0.787; +1.122] |
+| Utility gains | MLP16, p=0.5 | L2 + std | All-pairs MSE | 0.1 | 10 | 0.681 | [-0.095; +1.489] |
+| Utility gains | Ridge | L2 + std | Adjacent MSE + L2 | 1 | — | 1.369 | [+0.674; +2.093] |
 
 ### A.2. Выводы по дополнительному сеттингу
 
-- Linear utility/MSE на L2-признаках даёт **1.674 п.п.**, CI
+- Linear / utility/MSE на L2-признаках даёт **1.674 п.п.**, CI
   [+1.065; +2.270]. В соответствующем K3-варианте 1.673 п.п.; точечное
   изменение почти нулевое и не доказывает преимущества добавления K256.
 - На L2 + std ridge adjacent, λ=1 даёт **1.369 п.п.**, CI
   [+0.674; +2.093]; full eval gain 1.279, CI [+0.700; +1.887].
-- Его разность с linear utility на **тех же стандартизованных признаках**:
+- Его разность с Linear / utility на **тех же стандартизованных признаках**:
   +0.953 п.п., парный CI [+0.231; +1.722]. Это не сравнение с L2/MSE reference.
-- MLP utility/BCE+gain на L2 + std даёт 0.991 п.п.; его разность с linear
+- MLP / utility/BCE+gain на L2 + std даёт 0.991 п.п.; его разность с linear
   utility той же группы +0.575, CI [−0.149; +1.286]. Строгое превосходство
   ridge над всеми другими вариантами не установлено.
 - Внутри L2-группы MLP−linear MSE: −0.138 п.п., CI [−0.617; +0.368].
