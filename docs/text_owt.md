@@ -248,3 +248,53 @@ Devices accept either comma-separated indices or a JSON list, for example
 `DEVICES='[0,1,2,3]'`. Fewer GPUs change runtime, not the frozen batch jobs.
 The script never installs packages or automatically changes the sampler,
 batch sizes, question cohort or budget grid.
+
+## OWT-only corpus control
+
+Run the same oracle protocol on512 OpenWebText documents, with est128/eval64,
+K32/64/128/256/512, prefix512/suffix512, generation batch64 and scoring batch32.
+This changes the input corpus while keeping the mixed-domain study's frozen
+model/tokenizer/evaluator file manifests, sampler and rollout counts.
+
+```bash
+cd /home/jovyan/ovkashurin/adaptive_compute_for_mdlm
+bash scripts/run_owt_only.sh
+```
+
+The default uses8 GPUs and `outputs/text_owt_screen` as the reference. Results
+are separate in `outputs/text_owt_only`. Expected work:491520 new outputs,
+approximately8.7h generation plus0.9h scoring on8 H100, plus I/O/model loads
+and analysis (roughly10–12h total). This is a forecast, not a hard time limit.
+Use `DEVICES='[0]'`, `[0,1]`, `[0,1,2,3]`, or eight indices. The same command
+resumes completed compatible shards; it does not install packages.
+
+The runner first prepares/pins the new cohort, then collects and analyzes with
+GPT-2, scores with Qwen and evaluates the same GPT-2-selected policies. It
+compares backend, generation, scoring and sampling settings with the reference,
+refusing recipe drift. Reference manifests are copied, weights are not copied
+or updated. OWT dataset revision is pinned to
+`79d93d786212f7344586290adb811d4ae6a1762c`, config `plain_text`, field `text`.
+Document filtering, shuffling and window selection are identical to the mixed
+study. Domain-only must equal independent with one source.
+
+Data-only preparation, safe on the CPU node:
+
+```bash
+bash scripts/run_owt_only.sh --prepare-only
+```
+
+`corpus_control.json` records the resolved corpus revision, data hash,
+reference identity, and scientific limitations. Final
+`corpus_control_state.json` is complete only after both evaluators finish.
+Reports and est-size diagnostics remain under `analysis/gpt2/` and
+`analysis/qwen/`.
+
+**Interpretation:** this is an in-corpus control, not a certified base-held-out
+benchmark. The [upstream default OWT config](https://github.com/kuleshov-group/mdlm/blob/master/configs/data/openwebtext.yaml)
+uses `train: openwebtext`, `valid: wikitext103`. Although its loader also offers
+variants that reserve the last100000 OWT rows, that does not establish their
+exclusion from this released checkpoint's training. Our sampled documents may
+have been seen by the base model; no arbitrary OWT subset is relabeled held-out.
+The experiment controls for a different evaluation corpus, but prefix-conditioned
+single-document windows and the upstream training preprocessing can still
+differ. This is not a claim that every possible distribution shift disappears.

@@ -1,0 +1,27 @@
+# Same-corpus control, not a certified held-out split of the base checkpoint.
+# Official MDLM default: train=openwebtext, valid=wikitext103.
+backend:
+  kind: hf
+  model: kuleshov-group/mdlm-owt
+  revision: d0958fa851335ece6c15260ce0025f030673c0fb
+data:
+  per_source: 512
+  sources:
+    - name: owt
+      dataset: Skylion007/openwebtext
+      config: plain_text
+      field: text
+      revision: 79d93d786212f7344586290adb811d4ae6a1762c
+generation:
+  budgets: [32, 64, 128, 256, 512]
+  batch_size: 64
+sampling:
+  est: 128
+  eval: 64
+execution:
+  devices: [0, 1, 2, 3, 4, 5, 6, 7]
+scoring:
+  batch_size: 32
+analysis:
+  bootstrap: 2000
+  est_sizes: [1, 2, 4, 8, 16, 32, 64, 128]
