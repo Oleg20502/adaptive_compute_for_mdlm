@@ -33,9 +33,13 @@ def protocol(cfg, reference):
     if reference is not None:
         reference = Path(reference).resolve()
         old = read_json(reference/'config.resolved.json')
-        for section in ['backend','generation','scoring','sampling']:
+        for section in ['backend','generation','scoring']:
             if cfg[section]!=old[section]:
                 raise ValueError(f'OWT control {section} differs from mixed-domain reference')
+        if cfg['sampling']['seed'] != old['sampling']['seed']:
+            raise ValueError('OWT control sampling seed differs from mixed-domain reference')
+        if any(cfg['sampling'][pool] < old['sampling'][pool] for pool in ['est','eval']):
+            raise ValueError('OWT control sampling pools cannot be smaller than the reference')
         # A completed study's collection.json repeats all batch prefixes and
         # can be several GB. Its small state already stores the same identity.
         state = reference/'state.json'
@@ -43,7 +47,9 @@ def protocol(cfg, reference):
                         else read_json(reference/'collection.json')['experiment_id'])
         result['reference'] = {'path':str(reference),
                                'config_hash':fingerprint(old),
-                               'collection_id':reference_id}
+                               'collection_id':reference_id,
+                               'sampling':old['sampling'],
+                               'matched_est_for_comparison':old['sampling']['est']}
     return result
 
 

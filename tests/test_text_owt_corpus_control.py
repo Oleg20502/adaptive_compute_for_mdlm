@@ -28,7 +28,11 @@ def test_protocol_rejects_mixed_data_and_recipe_drift(tmp_path):
     changed=deepcopy(cfg);changed['generation']['temperature']=.5
     with pytest.raises(ValueError):protocol(changed,reference)
     changed=deepcopy(cfg);changed['sampling']['est']=4
+    assert protocol(changed,reference)['reference']['matched_est_for_comparison']==2
+    changed=deepcopy(cfg);changed['sampling']['est']=1
     with pytest.raises(ValueError,match='sampling'):protocol(changed,reference)
+    changed=deepcopy(cfg);changed['sampling']['seed']+=1
+    with pytest.raises(ValueError,match='sampling seed'):protocol(changed,reference)
     changed=deepcopy(cfg);changed['data']['sources']*=2
     with pytest.raises(ValueError,match='one genuine OWT'):protocol(changed,None)
 

@@ -251,10 +251,11 @@ batch sizes, question cohort or budget grid.
 
 ## OWT-only corpus control
 
-Run the same oracle protocol on512 OpenWebText documents, with est128/eval64,
+Run the same oracle protocol on512 OpenWebText documents, with est256/eval96,
 K32/64/128/256/512, prefix512/suffix512, generation batch64 and scoring batch32.
 This changes the input corpus while keeping the mixed-domain study's frozen
-model/tokenizer/evaluator file manifests, sampler and rollout counts.
+model/tokenizer/evaluator file manifests and sampler. Pool sizes are larger
+than the reference; est128 remains available for the corpus comparison.
 
 ```bash
 cd /home/jovyan/ovkashurin/adaptive_compute_for_mdlm
@@ -262,20 +263,26 @@ bash scripts/run_owt_only.sh
 ```
 
 The default uses8 GPUs and `outputs/text_owt_screen` as the reference. Results
-are separate in `outputs/text_owt_only`. Expected work:491520 new outputs,
-approximately8.7h generation plus0.9h scoring on8 H100, plus I/O/model loads
-and analysis (roughly10–12h total). This is a forecast, not a hard time limit.
+are separate in `outputs/text_owt_only`. Expected work:901120 outputs,
+approximately15.92h generation +0.37h GPT-2 scoring +1.28h Qwen scoring on8 H100
+(17.57h steady state). Target elapsed time is roughly17–19h including normal
+overheads; estimates are based on the mixed-corpus measurements. This is a forecast, not a hard time limit.
 Use `DEVICES='[0]'`, `[0,1]`, `[0,1,2,3]`, or eight indices. The same command
 resumes completed compatible shards; it does not install packages.
 
 The runner first prepares/pins the new cohort, then collects and analyzes with
 GPT-2, scores with Qwen and evaluates the same GPT-2-selected policies. It
-compares backend, generation, scoring and sampling settings with the reference,
-refusing recipe drift. Reference manifests are copied, weights are not copied
+compares backend, generation, scoring and sampling seed with the reference,
+refusing recipe drift. Larger est/eval pools are allowed; shrinking below the
+reference is rejected. The reference pool sizes are recorded in provenance. Reference manifests are copied, weights are not copied
 or updated. OWT dataset revision is pinned to
 `79d93d786212f7344586290adb811d4ae6a1762c`, config `plain_text`, field `text`.
 Document filtering, shuffling and window selection are identical to the mixed
-study. Domain-only must equal independent with one source.
+study. Domain-only must equal independent with one source. Est-size diagnostics include
+1/2/4/8/16/32/64/128/256 and both fixed-K caps and adjacent-K midpoint caps.
+For the domain-shift comparison use the est128 results against the mixed
+reference at est128; est256 quantifies the additional benefit of more precise
+policy selection. Eval96 improves precision without selecting policies on eval.
 
 Data-only preparation, safe on the CPU node:
 

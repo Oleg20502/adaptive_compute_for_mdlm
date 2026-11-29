@@ -121,7 +121,8 @@ def analyze(cfg,output,evaluator='gpt2'):
         report['frontiers'][entry['kind']].append(item)
     if evaluator=='gpt2':
         # A few caps bound CPU cost of the est-size diagnostic.
-        selected_caps=sorted(set(float(x) for x in np.quantile(costs,[.25,.5,.75])))
+        selected_caps=sorted({float(x) for x in np.quantile(costs,[.25,.5,.75])}
+                             | {float(x) for x in (costs[:-1]+costs[1:])/2})
         sensitivity_policies={'collection_id':saved['collection_id'],
                               'gpt2_scorer_id':saved['gpt2_scorer_id'],'points':[]}
         for size in cfg['analysis']['est_sizes']:

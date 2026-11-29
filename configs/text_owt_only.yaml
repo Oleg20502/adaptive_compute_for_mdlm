@@ -16,12 +16,12 @@ generation:
   budgets: [32, 64, 128, 256, 512]
   batch_size: 64
 sampling:
-  est: 128
-  eval: 64
+  est: 256
+  eval: 96
 execution:
   devices: [0, 1, 2, 3, 4, 5, 6, 7]
 scoring:
   batch_size: 32
 analysis:
   bootstrap: 2000
-  est_sizes: [1, 2, 4, 8, 16, 32, 64, 128]
+  est_sizes: [1, 2, 4, 8, 16, 32, 64, 128, 256]
